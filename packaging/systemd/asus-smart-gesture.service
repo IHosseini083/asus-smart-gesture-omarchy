@@ -1,0 +1,32 @@
+[Unit]
+Description=ASUS Smart Gesture — Native Touchpad Edge Gesture Daemon
+Documentation=https://github.com/iliya/asus-smart-gesture
+PartOf=graphical-session.target
+After=graphical-session.target pipewire.service wireplumber.service
+ConditionPathExists=/dev/input
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/asus-smart-gesture daemon
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=5s
+
+# Security hardening (strictly unprivileged user service)
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=%t %h/.config/asus-smart-gesture
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=graphical-session.target

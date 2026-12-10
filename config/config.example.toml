@@ -1,0 +1,91 @@
+# ASUS Smart Gesture — Example Configuration
+# Copy to ~/.config/asus-smart-gesture/config.toml (or run: asus-smart-gesture config init)
+# The running daemon watches this directory and hot-reloads changes automatically.
+
+schema_version = 1
+
+[general]
+enabled = true
+device = "auto"                  # "auto", device name substring, or "/dev/input/eventX"
+log_level = "info"               # "error" | "warn" | "info" | "debug" | "trace"
+dry_run = false                  # true = log recognized gestures without executing actions
+paused = false
+cancel_on_multitouch = true      # Cancel edge gesture immediately if >= 2 fingers touch
+cancel_on_click = true           # Cancel edge gesture immediately if clickpad button is pressed
+corner_deadzone = 0.08           # Corner exclusion zone [0.0..0.30] preventing edge overlap
+smoothing_alpha = 0.35           # EMA smoothing factor [0.05..1.00] (lower = smoother)
+min_gesture_duration_ms = 25     # Ignore ultra-brief accidental brushes
+tap_max_duration_ms = 220        # Max duration for optional edge tap action
+palm_reject_edge_jump = 0.25     # Cancel if single-frame jump exceeds this normalized distance
+
+[volume]
+backend = "auto"                 # "auto" | "wpctl" | "omarchy"
+step_percent = 3                 # Volume change per gesture step [1..25]
+max_percent = 100                # Maximum allowed volume [50..150]
+
+[brightness]
+backend = "auto"                 # "auto" | "logind" | "brightnessctl"
+device = "auto"                  # "auto" or sysfs backlight name (e.g. "intel_backlight")
+step_percent = 5                 # Brightness change per gesture step [1..25]
+min_percent = 1                  # Safe minimum brightness floor [0..20]
+include_external_ddc = false     # Also adjust external monitors via ddcutil when available
+
+[media]
+backend = "mpris"                # Native session D-Bus MPRIS2 (no playerctl needed)
+preferred_player = ""            # Optional player name filter (empty = active playing player)
+cooldown_ms = 350                # Minimum interval between discrete track skips [100..2000]
+
+[osd]
+enabled = true
+backend = "auto"                 # "auto" | "omarchy" | "wayland" | "none"
+position = "bottom-center"       # "top-center" | "bottom-center" | "top-right" | "bottom-right"
+scale = 1.0                      # Scale factor for built-in Wayland LayerShell OSD [0.75..2.0]
+duration_ms = 1200               # Auto-dismiss timeout in milliseconds [300..5000]
+
+[edges.left]
+enabled = true
+zone_width = 0.09                # Normalized width [0.03..0.35] from left border
+activation_threshold = 0.04      # Normalized vertical travel before first step
+step_distance = 0.045            # Normalized vertical travel per continuous step
+invert = false
+action_increase = "volume_up"
+action_decrease = "volume_down"
+action_tap = "none"              # Optional: set to "volume_mute" to mute on left-edge tap
+
+[edges.right]
+enabled = true
+zone_width = 0.09
+activation_threshold = 0.04
+step_distance = 0.045
+invert = false
+action_increase = "brightness_up"
+action_decrease = "brightness_down"
+action_tap = "none"
+
+[edges.top]
+enabled = true
+zone_width = 0.11                # Normalized height from top border
+activation_threshold = 0.10      # Normalized horizontal travel for discrete swipe
+step_distance = 0.18
+invert = false
+action_increase = "media_next"   # Slide right
+action_decrease = "media_previous" # Slide left
+action_tap = "media_play_pause"  # Short tap on top edge toggles Play/Pause
+
+[edges.bottom]
+enabled = false
+zone_width = 0.09
+activation_threshold = 0.10
+step_distance = 0.18
+invert = false
+action_increase = "workspace_next"
+action_decrease = "workspace_prev"
+action_tap = "none"
+
+# Optional application-specific overrides (matched against Hyprland active window class):
+# [[app_rules]]
+# match_class = "firefox"
+# edge = "top"
+# action_increase = "shortcut:CTRL,Tab"
+# action_decrease = "shortcut:CTRL SHIFT,Tab"
+# action_tap = "none"

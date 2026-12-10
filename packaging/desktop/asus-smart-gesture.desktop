@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=ASUS Smart Gesture
+GenericName=Touchpad Edge Gestures
+Comment=Configure native touchpad edge gestures for volume, brightness, and media
+Exec=asus-smart-gesture-gui
+Icon=asus-smart-gesture
+Terminal=false
+Categories=Settings;HardwareSettings;Utility;
+Keywords=touchpad;gesture;volume;brightness;media;hyprland;omarchy;asus;
+StartupNotify=true
+StartupWMClass=asus-smart-gesture

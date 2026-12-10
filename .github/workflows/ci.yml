@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Arch Linux build & test dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            base-devel cmake pkgconf \
+            libevdev systemd-libs tomlplusplus \
+            qt6-base qt6-declarative qt6-wayland qt6-svg layer-shell-qt \
+            ttf-dejavu
+
+      - name: Lint QML files
+        run: /usr/lib/qt6/bin/qmllint --unqualified disable src/gui/qml/*.qml
+
+      - name: Validate shell scripts & PKGBUILD syntax
+        run: |
+          bash -n scripts/install.sh
+          bash -n scripts/uninstall.sh
+          bash -n packaging/arch/PKGBUILD
+          bash -n packaging/arch/asus-smart-gesture.install
+
+      - name: Configure and build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DASG_BUILD_TESTS=ON
+          cmake --build build -j"$(nproc)"
+
+      - name: Run automated test suite (offscreen)
+        run: ctest --test-dir build --output-on-failure -V
