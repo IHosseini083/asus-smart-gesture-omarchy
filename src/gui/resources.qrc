@@ -1,0 +1,13 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="asus-smart-gesture.svg">../../packaging/desktop/asus-smart-gesture.svg</file>
+        <file alias="qml/Main.qml">qml/Main.qml</file>
+        <file alias="qml/TouchpadCanvas.qml">qml/TouchpadCanvas.qml</file>
+        <file alias="qml/FirstRunBanner.qml">qml/FirstRunBanner.qml</file>
+        <file alias="qml/GesturesPage.qml">qml/GesturesPage.qml</file>
+        <file alias="qml/CalibrationPage.qml">qml/CalibrationPage.qml</file>
+        <file alias="qml/OsdAndAppPage.qml">qml/OsdAndAppPage.qml</file>
+        <file alias="qml/DiagnosticsPage.qml">qml/DiagnosticsPage.qml</file>
+        <file alias="qml/OsdOverlay.qml">qml/OsdOverlay.qml</file>
+    </qresource>
+</RCC>
