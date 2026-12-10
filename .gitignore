@@ -19,25 +19,12 @@ Makefile
 install_manifest.txt
 
 # Arch Linux packaging artifacts
-pkg/
-src/
-!src/core/
-!src/actions/
-!src/osd/
-!src/daemon/
-!src/cli/
-!src/gui/
-!src/tray/
-!src/CMakeLists.txt
-!src/main.cpp
-!src/gui_main.cpp
-!src/resources.qrc
-*.pkg.tar.*
-*.tar.gz
-*.tar.zst
 packaging/arch/pkg/
 packaging/arch/src/
 packaging/arch/*.pkg.tar.*
+*.pkg.tar.*
+*.tar.gz
+*.tar.zst
 
 # Agent & IDE local artifacts
 .gemini/
