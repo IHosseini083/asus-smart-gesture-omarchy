@@ -1,6 +1,6 @@
 # Maintainer: Iliya Hosseini <IHosseini083@gmail.com>
 pkgname=asus-smart-gesture
-pkgver=0.2.0
+pkgver=0.3.0
 pkgrel=1
 pkgdesc="Native Linux touchpad edge gesture utility for Omarchy and Hyprland (volume, brightness, media)"
 arch=('x86_64' 'aarch64')
