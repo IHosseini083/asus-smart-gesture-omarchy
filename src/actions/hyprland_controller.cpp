@@ -2,6 +2,7 @@
 
 #include "core/logger.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 
@@ -9,8 +10,10 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 
 namespace asg {
 
@@ -93,6 +96,23 @@ std::optional<std::string> HyprlandController::active_window_class() {
     const QString cls = doc.object().value(QStringLiteral("class")).toString();
     if (cls.isEmpty()) return std::nullopt;
     return cls.toStdString();
+}
+
+std::vector<std::string> HyprlandController::open_window_classes() {
+    const auto resp = send_command("j/clients");
+    if (!resp.has_value() || resp->empty()) return {};
+
+    const auto doc = QJsonDocument::fromJson(QByteArray::fromStdString(*resp));
+    if (!doc.isArray()) return {};
+
+    std::set<std::string> unique_classes;
+    for (const auto& item : doc.array()) {
+        if (!item.isObject()) continue;
+        const QString cls = item.toObject().value(QStringLiteral("class")).toString().trimmed();
+        if (cls.isEmpty() || cls == QStringLiteral("asus-smart-gesture")) continue;
+        unique_classes.insert(cls.toStdString());
+    }
+    return {unique_classes.begin(), unique_classes.end()};
 }
 
 int HyprlandController::window_rounding() {

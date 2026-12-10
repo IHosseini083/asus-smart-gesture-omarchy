@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace asg {
 
@@ -11,6 +12,7 @@ public:
     virtual bool is_available() const = 0;
     virtual bool dispatch(const std::string& dispatcher, const std::string& args) = 0;
     virtual std::optional<std::string> active_window_class() = 0;
+    virtual std::vector<std::string> open_window_classes() { return {}; }
     virtual int window_rounding() = 0;
 };
 
@@ -19,6 +21,7 @@ public:
     bool is_available() const override;
     bool dispatch(const std::string& dispatcher, const std::string& args) override;
     std::optional<std::string> active_window_class() override;
+    std::vector<std::string> open_window_classes() override;
     int window_rounding() override;
 
 private:

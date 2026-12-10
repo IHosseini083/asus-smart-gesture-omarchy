@@ -77,6 +77,17 @@ private slots:
                            QStringLiteral("workspace_next"), QStringLiteral("workspace_prev"),
                            QStringLiteral("none"));
         QCOMPARE(backend.appRules().size(), 1);
+        backend.updateAppRule(0, QStringLiteral("firefox"), QStringLiteral("top"),
+                              QStringLiteral("shortcut:CTRL,Tab"), QStringLiteral("shortcut:CTRL SHIFT,Tab"),
+                              QStringLiteral("media_play_pause"));
+        QCOMPARE(backend.appRules().first().toMap().value("actionIncrease").toString(),
+                 QStringLiteral("shortcut:CTRL,Tab"));
+        QCOMPARE(backend.actionDisplayName(QStringLiteral("shortcut:CTRL,Tab")),
+                 QStringLiteral("Keys: CTRL + Tab"));
+        backend.removeAppRule(0);
+        QCOMPARE(backend.appRules().size(), 0);
+        backend.applyAppRuleTemplate(QStringLiteral("spotify_media"));
+        QCOMPARE(backend.appRules().size(), 1);
         backend.removeAppRule(0);
         QCOMPARE(backend.appRules().size(), 0);
 

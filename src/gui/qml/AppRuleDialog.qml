@@ -1,0 +1,321 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+Dialog {
+    id: dlg
+    anchors.centerIn: Overlay.overlay
+    modal: true
+    focus: true
+    padding: 20
+
+    property int editingIndex: -1
+    property string selectedEdge: "top"
+
+    readonly property bool isEditing: editingIndex >= 0
+    readonly property bool isVerticalEdge: selectedEdge === "left" || selectedEdge === "right"
+
+    title: isEditing ? "Edit Application Override" : "New Application Override"
+    Material.roundedScale: theme.radius
+
+    background: Rectangle {
+        color: theme.surface
+        border.color: theme.border
+        border.width: 1
+        radius: theme.radius
+    }
+
+    function openForCreate() {
+        editingIndex = -1
+        classField.text = ""
+        selectedEdge = "top"
+        incCombo.editText = "shortcut:CTRL,Tab"
+        decCombo.editText = "shortcut:CTRL SHIFT,Tab"
+        tapCombo.editText = "none"
+        backend.refreshOpenWindows()
+        open()
+        classField.forceActiveFocus()
+    }
+
+    function openForEdit(index, rule) {
+        editingIndex = index
+        classField.text = rule.matchClass
+        selectedEdge = rule.edge
+        incCombo.editText = rule.actionIncrease
+        decCombo.editText = rule.actionDecrease
+        tapCombo.editText = rule.actionTap
+        backend.refreshOpenWindows()
+        open()
+        classField.forceActiveFocus()
+    }
+
+    function applyActionPreset(incAct, decAct, tapAct) {
+        incCombo.editText = incAct
+        decCombo.editText = decAct
+        tapCombo.editText = tapAct
+    }
+
+    ColumnLayout {
+        implicitWidth: 460
+        spacing: 14
+
+        // Section 1: Target Window Class + Open Hyprland Window Picker
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    text: "TARGET APPLICATION (HYPRLAND WINDOW CLASS)"
+                    font.pixelSize: theme.textSize - 2
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 0.6
+                    color: theme.muted
+                    Layout.fillWidth: true
+                }
+                OmarchyButton {
+                    variant: "ghost"
+                    text: "Refresh Open"
+                    implicitHeight: 24
+                    leftPadding: 8
+                    rightPadding: 8
+                    onClicked: backend.refreshOpenWindows()
+                }
+            }
+
+            TextField {
+                id: classField
+                Layout.fillWidth: true
+                placeholderText: "Substring match, e.g. chrome, firefox, spotify, mpv"
+                selectByMouse: true
+            }
+
+            // Live Open Hyprland Windows Chips
+            Flow {
+                visible: backend.openWindowClasses.length > 0
+                Layout.fillWidth: true
+                spacing: 6
+
+                Label {
+                    text: "Open:"
+                    font.pixelSize: theme.textSize - 2
+                    color: theme.muted
+                    height: 26
+                    verticalAlignment: Text.AlignVCenter
+                }
+
+                Repeater {
+                    model: backend.openWindowClasses
+
+                    OmarchyButton {
+                        required property string modelData
+                        text: modelData
+                        active: classField.text.trim().toLowerCase() === modelData.toLowerCase()
+                        implicitHeight: 26
+                        leftPadding: 10
+                        rightPadding: 10
+                        onClicked: classField.text = modelData
+                    }
+                }
+            }
+        }
+
+        // Section 2: Segmented Edge Selector
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 6
+
+            Label {
+                text: "TOUCHPAD EDGE"
+                font.pixelSize: theme.textSize - 2
+                font.weight: Font.DemiBold
+                font.letterSpacing: 0.6
+                color: theme.muted
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                Repeater {
+                    model: [
+                        { id: "left",   label: "Left" },
+                        { id: "right",  label: "Right" },
+                        { id: "top",    label: "Top" },
+                        { id: "bottom", label: "Bottom" }
+                    ]
+
+                    OmarchyButton {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        active: dlg.selectedEdge === modelData.id
+                        text: modelData.label
+                        onClicked: dlg.selectedEdge = modelData.id
+                    }
+                }
+            }
+        }
+
+        // Section 3: Quick Action Templates + Editable Action Fields
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 8
+
+            Label {
+                text: "ACTION PRESETS"
+                font.pixelSize: theme.textSize - 2
+                font.weight: Font.DemiBold
+                font.letterSpacing: 0.6
+                color: theme.muted
+            }
+
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+
+                OmarchyButton {
+                    text: "Browser Tabs"
+                    implicitHeight: 28
+                    leftPadding: 10; rightPadding: 10
+                    onClicked: dlg.applyActionPreset("shortcut:CTRL,Tab", "shortcut:CTRL SHIFT,Tab", "none")
+                }
+                OmarchyButton {
+                    text: "Back / Forward"
+                    implicitHeight: 28
+                    leftPadding: 10; rightPadding: 10
+                    onClicked: dlg.applyActionPreset("shortcut:ALT,Right", "shortcut:ALT,Left", "none")
+                }
+                OmarchyButton {
+                    text: "Zoom In / Out"
+                    implicitHeight: 28
+                    leftPadding: 10; rightPadding: 10
+                    onClicked: dlg.applyActionPreset("shortcut:CTRL,plus", "shortcut:CTRL,minus", "none")
+                }
+                OmarchyButton {
+                    text: "Media"
+                    implicitHeight: 28
+                    leftPadding: 10; rightPadding: 10
+                    onClicked: dlg.applyActionPreset("media_next", "media_previous", "media_play_pause")
+                }
+                OmarchyButton {
+                    text: "Workspaces"
+                    implicitHeight: 28
+                    leftPadding: 10; rightPadding: 10
+                    onClicked: dlg.applyActionPreset("workspace_next", "workspace_prev", "none")
+                }
+                OmarchyButton {
+                    text: "Disable Edge"
+                    implicitHeight: 28
+                    leftPadding: 10; rightPadding: 10
+                    onClicked: dlg.applyActionPreset("none", "none", "none")
+                }
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2
+                columnSpacing: 12
+                rowSpacing: 8
+
+                Label {
+                    text: dlg.isVerticalEdge ? "Slide Up (↑)" : "Slide Right (→)"
+                    color: theme.muted
+                    font.pixelSize: theme.textSize
+                }
+                ComboBox {
+                    id: incCombo
+                    Layout.fillWidth: true
+                    editable: true
+                    model: backend.ruleActionOptions
+                }
+
+                Label {
+                    text: dlg.isVerticalEdge ? "Slide Down (↓)" : "Slide Left (←)"
+                    color: theme.muted
+                    font.pixelSize: theme.textSize
+                }
+                ComboBox {
+                    id: decCombo
+                    Layout.fillWidth: true
+                    editable: true
+                    model: backend.ruleActionOptions
+                }
+
+                Label {
+                    text: "Quick Tap"
+                    color: theme.muted
+                    font.pixelSize: theme.textSize
+                }
+                ComboBox {
+                    id: tapCombo
+                    Layout.fillWidth: true
+                    editable: true
+                    model: backend.ruleActionOptions
+                }
+            }
+
+            Label {
+                text: "Tip: Pick a built-in action or type custom shortcut:MODS,Key, hypr:dispatcher args, or cmd:command."
+                font.pixelSize: theme.textSize - 2
+                color: theme.muted
+                wrapMode: Text.Wrap
+                Layout.fillWidth: true
+            }
+        }
+
+        // Live Human-Readable Rule Preview
+        Rectangle {
+            Layout.fillWidth: true
+            radius: Math.min(6, theme.radius)
+            color: theme.darkBackground
+            border.color: Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.5)
+            border.width: 1
+            implicitHeight: previewLbl.implicitHeight + 16
+
+            Label {
+                id: previewLbl
+                anchors.fill: parent
+                anchors.margins: 8
+                wrapMode: Text.Wrap
+                font.pixelSize: theme.textSize - 1
+                color: theme.foreground
+                text: "When " + (classField.text.trim() !== "" ? ("'" + classField.text.trim() + "'") : "matching app") +
+                      " is active · " + dlg.selectedEdge.toUpperCase() + " edge → " +
+                      (dlg.isVerticalEdge ? "↑ " : "→ ") + backend.actionDisplayName(incCombo.editText) + "  /  " +
+                      (dlg.isVerticalEdge ? "↓ " : "← ") + backend.actionDisplayName(decCombo.editText) +
+                      (tapCombo.editText.trim() !== "" && tapCombo.editText.trim() !== "none"
+                       ? ("  ·  Tap: " + backend.actionDisplayName(tapCombo.editText))
+                       : "")
+            }
+        }
+
+        // Dialog Buttons
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Item { Layout.fillWidth: true }
+
+            OmarchyButton {
+                text: "Cancel"
+                onClicked: dlg.reject()
+            }
+            OmarchyButton {
+                variant: "primary"
+                enabled: classField.text.trim() !== ""
+                text: dlg.isEditing ? "Save Changes" : "Add Override"
+                onClicked: {
+                    if (dlg.isEditing) {
+                        backend.updateAppRule(dlg.editingIndex, classField.text, dlg.selectedEdge,
+                                              incCombo.editText, decCombo.editText, tapCombo.editText)
+                    } else {
+                        backend.addAppRule(classField.text, dlg.selectedEdge,
+                                           incCombo.editText, decCombo.editText, tapCombo.editText)
+                    }
+                    dlg.accept()
+                }
+            }
+        }
+    }
+}

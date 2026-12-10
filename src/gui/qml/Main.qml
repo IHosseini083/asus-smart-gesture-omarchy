@@ -20,7 +20,7 @@ ApplicationWindow {
 
     property int currentTab: 0
     property string pendingResetEdge: ""
-    readonly property bool dialogOpen: resetDialog.opened || addRuleDialog.opened || shortcutsDialog.opened
+    readonly property bool dialogOpen: resetDialog.opened || appRuleDialog.opened || shortcutsDialog.opened
 
     Shortcut { sequence: "Ctrl+1"; enabled: !win.dialogOpen; onActivated: win.currentTab = 0 }
     Shortcut { sequence: "Ctrl+2"; enabled: !win.dialogOpen; onActivated: win.currentTab = 1 }
@@ -236,7 +236,10 @@ ApplicationWindow {
                             win.pendingResetEdge = ""
                             resetDialog.open()
                         }
-                        onRequestAddAppRule: addRuleDialog.open()
+                        onRequestAddAppRule: appRuleDialog.openForCreate()
+                        onRequestEditAppRule: function(idx, rule) {
+                            appRuleDialog.openForEdit(idx, rule)
+                        }
                     }
                 }
                 Item {
@@ -352,89 +355,9 @@ ApplicationWindow {
         }
     }
 
-    // Add App-Specific Override Dialog
-    Dialog {
-        id: addRuleDialog
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        title: "Add Application Rule"
-        Material.roundedScale: theme.radius
-        background: Rectangle {
-            color: theme.surface
-            border.color: theme.border
-            border.width: 1
-            radius: theme.radius
-        }
-        onOpened: {
-            classField.text = ""
-            classField.forceActiveFocus()
-        }
-
-        ColumnLayout {
-            implicitWidth: 380
-            spacing: 10
-
-            TextField {
-                id: classField
-                Layout.fillWidth: true
-                placeholderText: "Hyprland window class (e.g. firefox, spotify)"
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                Label { text: "Edge"; color: theme.muted; Layout.preferredWidth: 70 }
-                ComboBox {
-                    id: ruleEdgeBox
-                    Layout.fillWidth: true
-                    model: ["top", "left", "right", "bottom"]
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                Label { text: "Up / Right"; color: theme.muted; Layout.preferredWidth: 70 }
-                ComboBox {
-                    id: ruleIncBox
-                    Layout.fillWidth: true
-                    model: backend.availableActions
-                    currentIndex: Math.max(0, backend.availableActions.indexOf("workspace_next"))
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                Label { text: "Down / Left"; color: theme.muted; Layout.preferredWidth: 70 }
-                ComboBox {
-                    id: ruleDecBox
-                    Layout.fillWidth: true
-                    model: backend.availableActions
-                    currentIndex: Math.max(0, backend.availableActions.indexOf("workspace_prev"))
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 8
-                Item { Layout.fillWidth: true }
-                OmarchyButton {
-                    text: "Cancel"
-                    onClicked: addRuleDialog.reject()
-                }
-                OmarchyButton {
-                    variant: "primary"
-                    enabled: classField.text.trim() !== ""
-                    text: "Add Rule"
-                    onClicked: {
-                        backend.addAppRule(classField.text, ruleEdgeBox.currentText,
-                                           ruleIncBox.currentText, ruleDecBox.currentText, "none")
-                        addRuleDialog.accept()
-                    }
-                }
-            }
-        }
+    // Add / Edit App-Specific Override Dialog
+    AppRuleDialog {
+        id: appRuleDialog
     }
 
     // Omarchy Keyboard Shortcuts Overlay

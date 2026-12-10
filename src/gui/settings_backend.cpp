@@ -1,6 +1,7 @@
 #include "gui/settings_backend.h"
 
 #include "actions/action_dispatcher.h"
+#include "actions/hyprland_controller.h"
 #include "core/device_discovery.h"
 #include "core/version.h"
 #include "daemon/daemon_runner.h"
@@ -103,6 +104,45 @@ QStringList SettingsBackend::availableActions() const {
         list.append(QString::fromStdString(name));
     }
     return list;
+}
+
+QStringList SettingsBackend::ruleActionOptions() const {
+    QStringList list = availableActions();
+    list << QStringLiteral("shortcut:CTRL,Tab")
+         << QStringLiteral("shortcut:CTRL SHIFT,Tab")
+         << QStringLiteral("shortcut:ALT,Right")
+         << QStringLiteral("shortcut:ALT,Left")
+         << QStringLiteral("shortcut:CTRL,plus")
+         << QStringLiteral("shortcut:CTRL,minus")
+         << QStringLiteral("hypr:fullscreen 1");
+    return list;
+}
+
+QString SettingsBackend::actionDisplayName(const QString& action) const {
+    const QString a = action.trimmed();
+    if (a.isEmpty() || a == QStringLiteral("none")) return QStringLiteral("Disabled");
+    if (a == QStringLiteral("volume_up")) return QStringLiteral("Volume Up");
+    if (a == QStringLiteral("volume_down")) return QStringLiteral("Volume Down");
+    if (a == QStringLiteral("volume_mute")) return QStringLiteral("Mute Toggle");
+    if (a == QStringLiteral("brightness_up")) return QStringLiteral("Brightness Up");
+    if (a == QStringLiteral("brightness_down")) return QStringLiteral("Brightness Down");
+    if (a == QStringLiteral("media_next")) return QStringLiteral("Next Track");
+    if (a == QStringLiteral("media_previous")) return QStringLiteral("Previous Track");
+    if (a == QStringLiteral("media_play_pause")) return QStringLiteral("Play / Pause");
+    if (a == QStringLiteral("workspace_next")) return QStringLiteral("Next Workspace");
+    if (a == QStringLiteral("workspace_prev")) return QStringLiteral("Prev Workspace");
+    if (a.startsWith(QStringLiteral("shortcut:"))) {
+        QString body = a.mid(9);
+        body.replace(QStringLiteral(","), QStringLiteral(" + "));
+        return QStringLiteral("Keys: %1").arg(body.trimmed());
+    }
+    if (a.startsWith(QStringLiteral("hypr:"))) {
+        return QStringLiteral("Hypr: %1").arg(a.mid(5).trimmed());
+    }
+    if (a.startsWith(QStringLiteral("cmd:"))) {
+        return QStringLiteral("Run: %1").arg(a.mid(4).trimmed());
+    }
+    return a;
 }
 
 QVariantList SettingsBackend::appRules() const {
@@ -362,19 +402,71 @@ void SettingsBackend::addAppRule(const QString& matchClass, const QString& edge,
     AppRule rule;
     rule.match_class = trimmed.toStdString();
     rule.edge = *parsed;
-    rule.action_increase = inc.toStdString();
-    rule.action_decrease = dec.toStdString();
-    rule.action_tap = tap.isEmpty() ? "none" : tap.toStdString();
+    rule.action_increase = inc.trimmed().isEmpty() ? "none" : inc.trimmed().toStdString();
+    rule.action_decrease = dec.trimmed().isEmpty() ? "none" : dec.trimmed().toStdString();
+    rule.action_tap = tap.trimmed().isEmpty() ? "none" : tap.trimmed().toStdString();
     cfg_.app_rules.push_back(std::move(rule));
     schedule_save();
-    set_status_banner(QStringLiteral("Added rule for %1").arg(trimmed));
+    set_status_banner(QStringLiteral("Added override for %1 (%2 edge)").arg(trimmed, edge));
+}
+
+void SettingsBackend::updateAppRule(int index, const QString& matchClass, const QString& edge,
+                                    const QString& inc, const QString& dec, const QString& tap) {
+    if (index < 0 || static_cast<size_t>(index) >= cfg_.app_rules.size()) return;
+    const QString trimmed = matchClass.trimmed();
+    if (trimmed.isEmpty()) return;
+    const auto parsed = parse_edge(edge.toStdString());
+    if (!parsed.has_value() || *parsed == Edge::None) return;
+
+    AppRule& rule = cfg_.app_rules[static_cast<size_t>(index)];
+    rule.match_class = trimmed.toStdString();
+    rule.edge = *parsed;
+    rule.action_increase = inc.trimmed().isEmpty() ? "none" : inc.trimmed().toStdString();
+    rule.action_decrease = dec.trimmed().isEmpty() ? "none" : dec.trimmed().toStdString();
+    rule.action_tap = tap.trimmed().isEmpty() ? "none" : tap.trimmed().toStdString();
+    schedule_save();
+    set_status_banner(QStringLiteral("Updated override for %1").arg(trimmed));
 }
 
 void SettingsBackend::removeAppRule(int index) {
     if (index < 0 || static_cast<size_t>(index) >= cfg_.app_rules.size()) return;
+    undo_snapshot_ = cfg_;
+    emit undoStateChanged();
+    const QString cls = QString::fromStdString(cfg_.app_rules[static_cast<size_t>(index)].match_class);
     cfg_.app_rules.erase(cfg_.app_rules.begin() + index);
     schedule_save();
-    set_status_banner(QStringLiteral("Removed app override"));
+    set_status_banner(QStringLiteral("Removed override for %1 (Ctrl+Z to undo)").arg(cls));
+}
+
+void SettingsBackend::applyAppRuleTemplate(const QString& templateId) {
+    if (templateId == QStringLiteral("chrome_tabs")) {
+        addAppRule(QStringLiteral("chrome"), QStringLiteral("top"),
+                   QStringLiteral("shortcut:CTRL,Tab"), QStringLiteral("shortcut:CTRL SHIFT,Tab"),
+                   QStringLiteral("none"));
+    } else if (templateId == QStringLiteral("firefox_tabs")) {
+        addAppRule(QStringLiteral("firefox"), QStringLiteral("top"),
+                   QStringLiteral("shortcut:CTRL,Tab"), QStringLiteral("shortcut:CTRL SHIFT,Tab"),
+                   QStringLiteral("none"));
+    } else if (templateId == QStringLiteral("spotify_media")) {
+        addAppRule(QStringLiteral("spotify"), QStringLiteral("top"),
+                   QStringLiteral("media_next"), QStringLiteral("media_previous"),
+                   QStringLiteral("media_play_pause"));
+    } else if (templateId == QStringLiteral("browser_history")) {
+        addAppRule(QStringLiteral("chrome"), QStringLiteral("bottom"),
+                   QStringLiteral("shortcut:ALT,Right"), QStringLiteral("shortcut:ALT,Left"),
+                   QStringLiteral("none"));
+    }
+}
+
+void SettingsBackend::refreshOpenWindows() {
+    open_window_classes_.clear();
+    HyprlandController hypr;
+    if (hypr.is_available()) {
+        for (const auto& cls : hypr.open_window_classes()) {
+            open_window_classes_.append(QString::fromStdString(cls));
+        }
+    }
+    emit openWindowsChanged();
 }
 
 void SettingsBackend::run_systemctl_async(const QStringList& args, const QString& ok_msg) {

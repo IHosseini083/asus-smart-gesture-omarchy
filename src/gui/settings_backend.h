@@ -83,6 +83,8 @@ class SettingsBackend : public QObject {
 
     // App-specific rules
     Q_PROPERTY(QVariantList appRules READ appRules NOTIFY configChanged)
+    Q_PROPERTY(QStringList openWindowClasses READ openWindowClasses NOTIFY openWindowsChanged)
+    Q_PROPERTY(QStringList ruleActionOptions READ ruleActionOptions CONSTANT)
 
     // Discovery, physical touchpad geometry & diagnostics
     Q_PROPERTY(QStringList availableActions READ availableActions CONSTANT)
@@ -243,6 +245,8 @@ public:
     void setBottomActionTap(const QString& v);
 
     QVariantList appRules() const;
+    QStringList openWindowClasses() const { return open_window_classes_; }
+    QStringList ruleActionOptions() const;
     QStringList availableActions() const;
     QStringList detectedDevices() const { return detected_devices_; }
     QVariantList diagnosticChecks() const { return diagnostic_checks_; }
@@ -292,7 +296,12 @@ public:
 
     Q_INVOKABLE void addAppRule(const QString& matchClass, const QString& edge,
                                 const QString& inc, const QString& dec, const QString& tap);
+    Q_INVOKABLE void updateAppRule(int index, const QString& matchClass, const QString& edge,
+                                   const QString& inc, const QString& dec, const QString& tap);
     Q_INVOKABLE void removeAppRule(int index);
+    Q_INVOKABLE void applyAppRuleTemplate(const QString& templateId);
+    Q_INVOKABLE void refreshOpenWindows();
+    Q_INVOKABLE QString actionDisplayName(const QString& action) const;
 
     Q_INVOKABLE void enableAndStartService();
     Q_INVOKABLE void restartService();
@@ -317,6 +326,7 @@ signals:
     void telemetryChanged();
     void calibrationChanged();
     void undoStateChanged();
+    void openWindowsChanged();
     void statusBannerChanged();
 
 private:
@@ -340,6 +350,7 @@ private:
     QByteArray socket_buffer_;
 
     QStringList detected_devices_;
+    QStringList open_window_classes_;
     QVariantList diagnostic_checks_;
     QString hardware_summary_;
     double pad_width_mm_ = 128.0;

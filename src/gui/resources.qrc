@@ -2,6 +2,7 @@
     <qresource prefix="/">
         <file alias="asus-smart-gesture.svg">../../packaging/desktop/asus-smart-gesture.svg</file>
         <file alias="qml/OmarchyButton.qml">qml/OmarchyButton.qml</file>
+        <file alias="qml/AppRuleDialog.qml">qml/AppRuleDialog.qml</file>
         <file alias="qml/Main.qml">qml/Main.qml</file>
         <file alias="qml/TouchpadCanvas.qml">qml/TouchpadCanvas.qml</file>
         <file alias="qml/FirstRunBanner.qml">qml/FirstRunBanner.qml</file>
