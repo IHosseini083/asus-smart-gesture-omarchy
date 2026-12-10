@@ -1,6 +1,6 @@
 [Unit]
 Description=ASUS Smart Gesture — Native Touchpad Edge Gesture Daemon
-Documentation=https://github.com/iliya/asus-smart-gesture
+Documentation=https://github.com/IHosseini083/asus-smart-gesture-omarchy
 PartOf=graphical-session.target
 After=graphical-session.target pipewire.service wireplumber.service
 ConditionPathExists=/dev/input

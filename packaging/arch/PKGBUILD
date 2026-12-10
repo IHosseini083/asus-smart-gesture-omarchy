@@ -4,7 +4,7 @@ pkgver=0.2.0
 pkgrel=1
 pkgdesc="Native Linux touchpad edge gesture utility for Omarchy and Hyprland (volume, brightness, media)"
 arch=('x86_64' 'aarch64')
-url="https://github.com/iliya/asus-smart-gesture"
+url="https://github.com/IHosseini083/asus-smart-gesture-omarchy"
 license=('MIT')
 depends=(
     'libevdev'
@@ -32,7 +32,7 @@ source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz
 sha256sums=('SKIP')
 
 build() {
-    cmake -B "${srcdir}/build" -S "${srcdir}/${pkgname}-${pkgver}" \
+    cmake -B "${srcdir}/build" -S "${srcdir}/asus-smart-gesture-omarchy-${pkgver}" \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DASG_BUILD_TESTS=ON
@@ -45,8 +45,8 @@ check() {
 
 package() {
     DESTDIR="${pkgdir}" cmake --install "${srcdir}/build"
-    install -Dm644 "${srcdir}/${pkgname}-${pkgver}/packaging/udev/70-asus-smart-gesture.rules" \
+    install -Dm644 "${srcdir}/asus-smart-gesture-omarchy-${pkgver}/packaging/udev/70-asus-smart-gesture.rules" \
         "${pkgdir}/usr/lib/udev/rules.d/70-asus-smart-gesture.rules"
-    install -Dm644 "${srcdir}/${pkgname}-${pkgver}/LICENSE" \
+    install -Dm644 "${srcdir}/asus-smart-gesture-omarchy-${pkgver}/LICENSE" \
         "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }

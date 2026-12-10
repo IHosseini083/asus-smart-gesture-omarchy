@@ -37,8 +37,8 @@ See [INSTALL.md](INSTALL.md) for full details.
 ### Method 1: One-Command Install Script (Recommended from source)
 
 ```bash
-git clone https://github.com/iliya/asus-smart-gesture.git
-cd asus-smart-gesture
+git clone https://github.com/IHosseini083/asus-smart-gesture-omarchy.git
+cd asus-smart-gesture-omarchy
 ./scripts/install.sh
 ```
 
@@ -111,6 +111,17 @@ asus-smart-gesture resume
 asus-smart-gesture reload
 ```
 
+## Updating
+
+Keep your installation up to date while preserving `~/.config/asus-smart-gesture/config.toml`:
+
+```bash
+cd /path/to/asus-smart-gesture-omarchy
+./scripts/update.sh
+```
+
+For Arch package upgrades, schema migration notes, and rollback instructions, see [docs/UPDATING.md](docs/UPDATING.md).
+
 ## Uninstallation
 
 ### From Source Install
@@ -132,6 +143,7 @@ Run `asus-smart-gesture diagnose` for an automated check of your touchpad, permi
 ## Documentation
 
 - [INSTALL.md](INSTALL.md) — Detailed installation and clean removal
+- [docs/UPDATING.md](docs/UPDATING.md) — Updating, upgrading, config preservation, and rollbacks
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System design, security model, and input architecture
 - [docs/CONFIGURATION.md](docs/CONFIGURATION.md) — Full TOML configuration reference and examples
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — Diagnostics and common fixes

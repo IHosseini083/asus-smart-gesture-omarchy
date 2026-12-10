@@ -28,6 +28,7 @@ jobs:
       - name: Validate shell scripts & PKGBUILD syntax
         run: |
           bash -n scripts/install.sh
+          bash -n scripts/update.sh
           bash -n scripts/uninstall.sh
           bash -n packaging/arch/PKGBUILD
           bash -n packaging/arch/asus-smart-gesture.install

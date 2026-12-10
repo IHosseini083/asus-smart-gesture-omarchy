@@ -51,6 +51,16 @@ SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess
 
 This grants read access **only** to touchpad devices and **only** to the physically active console session, and takes effect immediately upon `udevadm trigger` with no logout required.
 
+## Updating
+
+To update an existing source installation while keeping your settings intact:
+
+```bash
+./scripts/update.sh
+```
+
+See [docs/UPDATING.md](docs/UPDATING.md) for package upgrades, migration notes, and rollbacks.
+
 ## Complete Uninstallation
 
 ### Script Installation
