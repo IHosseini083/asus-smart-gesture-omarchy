@@ -107,7 +107,7 @@ endif()
 # Native Wayland Qt6/QML GUI, System Tray & LayerShellQt OSD
 # ---------------------------------------------------------------------------
 if(ASG_BUILD_GUI AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/gui/gui_main.cpp")
-    find_package(Qt6 REQUIRED COMPONENTS Core DBus Gui Quick QuickControls2 Svg WaylandClient)
+    find_package(Qt6 REQUIRED COMPONENTS Core DBus Gui Network Quick QuickControls2 Svg WaylandClient)
     find_package(LayerShellQt REQUIRED)
     set(CMAKE_AUTOMOC ON)
     set(CMAKE_AUTORCC ON)
@@ -131,6 +131,7 @@ if(ASG_BUILD_GUI AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/gui/gui_main.cpp")
             Qt6::Core
             Qt6::DBus
             Qt6::Gui
+            Qt6::Network
             Qt6::Quick
             Qt6::QuickControls2
             Qt6::Svg

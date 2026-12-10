@@ -20,6 +20,14 @@ namespace asg {
 
 namespace {
 
+constexpr uintmax_t kMaxConfigFileBytes = 1024 * 1024;
+
+bool has_forbidden_control_char(std::string_view s) {
+    return std::any_of(s.begin(), s.end(), [](unsigned char c) {
+        return c == '\r' || c == '\n' || c == '\0';
+    });
+}
+
 std::string to_lower(std::string_view s) {
     std::string out(s);
     std::transform(out.begin(), out.end(), out.begin(),
@@ -278,12 +286,36 @@ std::vector<std::string> validate_config(const Config& cfg) {
         check_range(p + "zone_width", ec.zone_width, 0.03, 0.35);
         check_range(p + "activation_threshold", ec.activation_threshold, 0.01, 0.40);
         check_range(p + "step_distance", ec.step_distance, 0.01, 0.40);
+        if (has_forbidden_control_char(ec.action_increase) ||
+            has_forbidden_control_char(ec.action_decrease) ||
+            has_forbidden_control_char(ec.action_tap)) {
+            errors.push_back(p + "action strings must not contain newlines or control characters");
+        }
     };
 
     check_edge("left", cfg.left);
     check_edge("right", cfg.right);
     check_edge("top", cfg.top);
     check_edge("bottom", cfg.bottom);
+
+    if (has_forbidden_control_char(cfg.general.device)) {
+        errors.push_back("general.device must not contain newlines or control characters");
+    }
+
+    for (size_t i = 0; i < cfg.app_rules.size(); ++i) {
+        const auto& r = cfg.app_rules[i];
+        if (r.match_class.empty() || has_forbidden_control_char(r.match_class)) {
+            errors.push_back("app_rules[" + std::to_string(i) + "].match_class is invalid");
+        }
+        if (r.edge == Edge::None) {
+            errors.push_back("app_rules[" + std::to_string(i) + "].edge must be left, right, top, or bottom");
+        }
+        if (has_forbidden_control_char(r.action_increase) ||
+            has_forbidden_control_char(r.action_decrease) ||
+            has_forbidden_control_char(r.action_tap)) {
+            errors.push_back("app_rules[" + std::to_string(i) + "] actions must not contain control characters");
+        }
+    }
 
     if (cfg.left.zone_width + cfg.right.zone_width > 0.70) {
         errors.push_back("edges.left.zone_width + edges.right.zone_width must not exceed 0.70");
@@ -431,6 +463,17 @@ ConfigLoadResult load_config(const std::filesystem::path& path) {
         return result;
     }
 
+    if (!std::filesystem::is_regular_file(path, ec)) {
+        result.error = "Config path is not a regular file: " + path.string();
+        return result;
+    }
+
+    const uintmax_t file_size = std::filesystem::file_size(path, ec);
+    if (!ec && file_size > kMaxConfigFileBytes) {
+        result.error = "Config file exceeds 1 MiB safety limit: " + path.string();
+        return result;
+    }
+
     std::ifstream ifs(path);
     if (!ifs.is_open()) {
         result.error = "Unable to open config file: " + path.string();
@@ -563,8 +606,8 @@ bool save_config_atomic(const Config& cfg, const std::filesystem::path& path, st
         if (error_out) *error_out = std::string("fsync failed: ") + std::strerror(errno);
     }
 
-    // Preserve readable user permissions (0644 masked by umask, or 0644 directly)
-    ::fchmod(fd, 0644);
+    // Restrict config file to owner read/write (0600) since app_rules may hold custom commands
+    ::fchmod(fd, 0600);
     ::close(fd);
 
     if (!write_ok) {

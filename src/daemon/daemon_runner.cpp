@@ -30,11 +30,24 @@ namespace asg {
 
 namespace {
 
+constexpr size_t kMaxIpcClients = 32;
+constexpr size_t kMaxClientBufferBytes = 16 * 1024;
+constexpr size_t kMaxIpcResponseBytes = 64 * 1024;
+
 struct IpcClient {
     int fd = -1;
     bool subscribed = false;
     std::string read_buf;
 };
+
+bool peer_uid_matches_self(int client_fd) {
+    struct ucred cred{};
+    socklen_t len = sizeof(cred);
+    if (::getsockopt(client_fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0) {
+        return false;
+    }
+    return cred.uid == ::getuid();
+}
 
 int create_signal_fd() {
     sigset_t mask;
@@ -66,7 +79,10 @@ int create_ipc_server(const std::filesystem::path& sock_path) {
     }
     std::strncpy(addr.sun_path, p.c_str(), sizeof(addr.sun_path) - 1);
 
-    if (::bind(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) != 0) {
+    const mode_t old_umask = ::umask(0077);
+    const int bind_rc = ::bind(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr));
+    ::umask(old_umask);
+    if (bind_rc != 0) {
         ::close(fd);
         return -1;
     }
@@ -152,9 +168,13 @@ bool send_daemon_ipc_command(const std::string& json_command,
 
     std::string resp;
     char buf[1024];
-    while (true) {
+    while (resp.size() < kMaxIpcResponseBytes) {
         const ssize_t n = ::read(fd, buf, sizeof(buf));
-        if (n <= 0) break;
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (n == 0) break;
         resp.append(buf, static_cast<size_t>(n));
         if (resp.find('\n') != std::string::npos) break;
     }
@@ -262,10 +282,16 @@ int run_daemon(const DaemonOptions& options) {
             return;
         }
         const std::string prev_dev = cfg.general.device;
+        const bool prev_disk_paused = cfg.general.paused;
         cfg = next.config;
         if (options.dry_run_override || temp_dry_run) cfg.general.dry_run = true;
         if (options.verbose_override) cfg.general.log_level = "debug";
-        runtime_paused = cfg.general.paused;
+        // Only override runtime pause if paused was explicitly toggled on disk
+        if (cfg.general.paused != prev_disk_paused) {
+            runtime_paused = cfg.general.paused;
+        } else {
+            cfg.general.paused = runtime_paused;
+        }
         Logger::instance().set_level(parse_log_level(cfg.general.log_level));
         engine.update_config(cfg);
         dispatcher.update_config(cfg);
@@ -276,14 +302,31 @@ int run_daemon(const DaemonOptions& options) {
         log_info("daemon", "Configuration reloaded from " + cfg_path.string());
     };
 
+    auto maybe_clear_temp_dry_run = [&]() {
+        if (!temp_dry_run) return;
+        const bool any_sub = std::any_of(clients.begin(), clients.end(),
+                                         [](const IpcClient& c) { return c.subscribed; });
+        if (!any_sub) {
+            temp_dry_run = false;
+            Config eff = cfg;
+            if (options.dry_run_override) eff.general.dry_run = true;
+            dispatcher.update_config(eff);
+        }
+    };
+
     auto broadcast_subscribers = [&](const std::string& line) {
+        bool dropped_sub = false;
         for (auto it = clients.begin(); it != clients.end();) {
             if (it->subscribed && !write_line_nonblocking(it->fd, line)) {
                 ::close(it->fd);
                 it = clients.erase(it);
+                dropped_sub = true;
             } else {
                 ++it;
             }
+        }
+        if (dropped_sub) {
+            maybe_clear_temp_dry_run();
         }
     };
 
@@ -363,6 +406,10 @@ int run_daemon(const DaemonOptions& options) {
                 while (true) {
                     const int cfd = ::accept4(ipc_fd, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
                     if (cfd < 0) break;
+                    if (!peer_uid_matches_self(cfd) || clients.size() >= kMaxIpcClients) {
+                        ::close(cfd);
+                        continue;
+                    }
                     clients.push_back({cfd, false, {}});
                 }
                 continue;
@@ -453,15 +500,17 @@ int run_daemon(const DaemonOptions& options) {
                     const bool was_sub = it->subscribed;
                     ::close(it->fd);
                     it = clients.erase(it);
-                    if (was_sub && temp_dry_run) {
-                        const bool any_sub = std::any_of(clients.begin(), clients.end(),
-                                                         [](const IpcClient& c) { return c.subscribed; });
-                        if (!any_sub) {
-                            temp_dry_run = false;
-                            Config eff = cfg;
-                            if (options.dry_run_override) eff.general.dry_run = true;
-                            dispatcher.update_config(eff);
-                        }
+                    if (was_sub) {
+                        maybe_clear_temp_dry_run();
+                    }
+                    break;
+                }
+                if (it->read_buf.size() + static_cast<size_t>(n) > kMaxClientBufferBytes) {
+                    const bool was_sub = it->subscribed;
+                    ::close(it->fd);
+                    it = clients.erase(it);
+                    if (was_sub) {
+                        maybe_clear_temp_dry_run();
                     }
                     break;
                 }
@@ -482,11 +531,15 @@ int run_daemon(const DaemonOptions& options) {
                         cfg.general.paused = true;
                         engine.update_config(cfg);
                         write_line_nonblocking(it->fd, R"({"ok":true,"paused":true})");
+                        broadcast_subscribers(build_status_json(cfg, reader, pad_width_mm, pad_height_mm,
+                                                                cfg_path, last_gesture, runtime_paused, temp_dry_run));
                     } else if (cmd == "resume") {
                         runtime_paused = false;
                         cfg.general.paused = false;
                         engine.update_config(cfg);
                         write_line_nonblocking(it->fd, R"({"ok":true,"paused":false})");
+                        broadcast_subscribers(build_status_json(cfg, reader, pad_width_mm, pad_height_mm,
+                                                                cfg_path, last_gesture, runtime_paused, temp_dry_run));
                     } else if (cmd == "set_dry_run") {
                         temp_dry_run = doc.object().value("value").toBool(false);
                         Config eff = cfg;

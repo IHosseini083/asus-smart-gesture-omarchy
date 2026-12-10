@@ -17,6 +17,16 @@
 
 namespace asg {
 
+namespace {
+constexpr size_t kMaxHyprResponseBytes = 1024 * 1024;
+
+bool has_control_chars(const std::string& s) {
+    return std::any_of(s.begin(), s.end(), [](unsigned char c) {
+        return c == '\r' || c == '\n' || c == '\0';
+    });
+}
+}  // namespace
+
 std::optional<std::string> HyprlandController::socket_path() const {
     const char* sig = std::getenv("HYPRLAND_INSTANCE_SIGNATURE");
     const char* runtime = std::getenv("XDG_RUNTIME_DIR");
@@ -56,8 +66,13 @@ std::optional<std::string> HyprlandController::send_command(const std::string& c
 
     size_t sent = 0;
     while (sent < command.size()) {
-        const ssize_t n = ::write(fd, command.data() + sent, command.size() - sent);
-        if (n <= 0) {
+        const ssize_t n = ::send(fd, command.data() + sent, command.size() - sent, MSG_NOSIGNAL);
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            ::close(fd);
+            return std::nullopt;
+        }
+        if (n == 0) {
             ::close(fd);
             return std::nullopt;
         }
@@ -66,9 +81,13 @@ std::optional<std::string> HyprlandController::send_command(const std::string& c
 
     std::string response;
     char buf[1024];
-    while (true) {
+    while (response.size() < kMaxHyprResponseBytes) {
         const ssize_t n = ::read(fd, buf, sizeof(buf));
-        if (n <= 0) break;
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (n == 0) break;
         response.append(buf, static_cast<size_t>(n));
     }
 
@@ -77,6 +96,11 @@ std::optional<std::string> HyprlandController::send_command(const std::string& c
 }
 
 bool HyprlandController::dispatch(const std::string& dispatcher, const std::string& args) {
+    if (dispatcher.empty() || has_control_chars(dispatcher) || has_control_chars(args) ||
+        dispatcher.find(' ') != std::string::npos || dispatcher.find('\t') != std::string::npos) {
+        log_warn("hyprland", "Rejected invalid Hyprland dispatcher or control characters in arguments");
+        return false;
+    }
     const std::string cmd = args.empty() ? ("dispatch " + dispatcher)
                                          : ("dispatch " + dispatcher + " " + args);
     const auto resp = send_command(cmd);

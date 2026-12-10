@@ -1,7 +1,15 @@
 <RCC>
     <qresource prefix="/">
         <file alias="asus-smart-gesture.svg">../../packaging/desktop/asus-smart-gesture.svg</file>
+        <file alias="qml/OmarchyIcon.qml">qml/OmarchyIcon.qml</file>
         <file alias="qml/OmarchyButton.qml">qml/OmarchyButton.qml</file>
+        <file alias="qml/OmarchyComboBox.qml">qml/OmarchyComboBox.qml</file>
+        <file alias="qml/OmarchyStepper.qml">qml/OmarchyStepper.qml</file>
+        <file alias="qml/OmarchySwitch.qml">qml/OmarchySwitch.qml</file>
+        <file alias="qml/OmarchyCheckBox.qml">qml/OmarchyCheckBox.qml</file>
+        <file alias="qml/OmarchySliderRow.qml">qml/OmarchySliderRow.qml</file>
+        <file alias="qml/OmarchyScrollBar.qml">qml/OmarchyScrollBar.qml</file>
+        <file alias="qml/OmarchySectionCard.qml">qml/OmarchySectionCard.qml</file>
         <file alias="qml/AppRuleDialog.qml">qml/AppRuleDialog.qml</file>
         <file alias="qml/Main.qml">qml/Main.qml</file>
         <file alias="qml/TouchpadCanvas.qml">qml/TouchpadCanvas.qml</file>

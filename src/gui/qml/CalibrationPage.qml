@@ -1,35 +1,37 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 Item {
     id: root
 
+    readonly property bool narrowTop: scroll.availableWidth < 600
+    readonly property bool narrowHeader: scroll.availableWidth < 480
+    readonly property color hairline: theme.light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(1, 1, 1, 0.08)
+
     ScrollView {
+        id: scroll
         anchors.fill: parent
         contentWidth: availableWidth
         clip: true
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        ScrollBar.vertical: OmarchyScrollBar {}
 
         ColumnLayout {
-            width: parent.width
+            width: scroll.availableWidth - (scroll.ScrollBar.vertical.size < 1.0 ? 8 : 0)
             spacing: 14
 
-            // Top Row: Live Touchpad Canvas + Live Gesture Event Feed
-            RowLayout {
+            // Top Section: Live Touchpad Visualizer + Live Gesture Feed (stacks cleanly when tiled)
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: 14
+                columns: root.narrowTop ? 1 : 2
+                columnSpacing: 14
+                rowSpacing: 14
 
                 // Live Visualizer Card
-                Rectangle {
+                OmarchySectionCard {
                     Layout.fillWidth: true
-                    Layout.preferredWidth: 440
-                    radius: theme.radius
-                    color: theme.surface
-                    border.color: backend.calibratingEdge !== ""
-                                  ? theme.accent
-                                  : Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.7)
-                    border.width: backend.calibratingEdge !== "" ? 1.5 : 1
+                    highlighted: backend.calibratingEdge !== ""
                     implicitHeight: vizCol.implicitHeight + 28
 
                     ColumnLayout {
@@ -38,8 +40,12 @@ Item {
                         anchors.margins: 14
                         spacing: 10
 
-                        RowLayout {
+                        GridLayout {
                             Layout.fillWidth: true
+                            columns: root.narrowHeader ? 1 : 2
+                            columnSpacing: 10
+                            rowSpacing: 6
+
                             Label {
                                 text: backend.calibratingEdge !== ""
                                       ? ("Calibrating " + backend.calibratingEdge.toUpperCase() + " Edge" +
@@ -48,11 +54,12 @@ Item {
                                 font.pixelSize: theme.textSize + 2
                                 font.weight: Font.DemiBold
                                 color: backend.calibratingEdge !== "" ? theme.accent : theme.foreground
+                                elide: Text.ElideRight
                                 Layout.fillWidth: true
                             }
 
-                            Switch {
-                                text: "Safe Test Mode"
+                            OmarchySwitch {
+                                text: "Safe test mode"
                                 checked: backend.testSandboxActive
                                 onToggled: backend.testSandboxActive = checked
                             }
@@ -60,13 +67,13 @@ Item {
 
                         TouchpadCanvas {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 240
+                            Layout.preferredHeight: root.narrowTop ? 200 : 232
                         }
 
                         // Real-time Telemetry Strip
-                        RowLayout {
+                        Flow {
                             Layout.fillWidth: true
-                            spacing: 14
+                            spacing: 12
 
                             Label {
                                 text: "X " + (backend.liveX * 100).toFixed(1) + "%"
@@ -86,7 +93,6 @@ Item {
                                 font.pixelSize: theme.textSize - 1
                                 color: theme.muted
                             }
-                            Item { Layout.fillWidth: true }
                             Label {
                                 text: backend.liveState.toUpperCase()
                                 font.family: "monospace"
@@ -99,15 +105,14 @@ Item {
                 }
 
                 // Live Gesture Feed Card
-                Rectangle {
-                    Layout.preferredWidth: 230
-                    Layout.fillHeight: true
-                    radius: theme.radius
-                    color: theme.surface
-                    border.color: Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.7)
-                    border.width: 1
+                OmarchySectionCard {
+                    Layout.preferredWidth: root.narrowTop ? -1 : 240
+                    Layout.fillWidth: root.narrowTop
+                    Layout.fillHeight: !root.narrowTop
+                    implicitHeight: feedCol.implicitHeight + 28
 
                     ColumnLayout {
+                        id: feedCol
                         anchors.fill: parent
                         anchors.margins: 14
                         spacing: 8
@@ -122,11 +127,10 @@ Item {
                                 Layout.fillWidth: true
                             }
                             OmarchyButton {
+                                compact: true
                                 variant: "ghost"
                                 text: "Clear"
                                 implicitHeight: 26
-                                leftPadding: 8
-                                rightPadding: 8
                                 visible: backend.recentGestures.length > 0
                                 onClicked: backend.clearRecentGestures()
                             }
@@ -134,12 +138,12 @@ Item {
 
                         Label {
                             visible: backend.recentGestures.length === 0
-                            text: "Slide along any touchpad edge to see recognized gestures appear here in real time."
+                            text: "Slide along any touchpad edge to inspect recognized gestures in real time."
                             font.pixelSize: theme.textSize - 1
                             color: theme.muted
                             wrapMode: Text.Wrap
                             Layout.fillWidth: true
-                            Layout.fillHeight: true
+                            Layout.fillHeight: !root.narrowTop
                             verticalAlignment: Text.AlignVCenter
                         }
 
@@ -151,18 +155,20 @@ Item {
                                 Layout.fillWidth: true
                                 radius: Math.min(6, theme.radius)
                                 color: theme.darkBackground
-                                implicitHeight: feedRow.implicitHeight + 10
+                                border.color: root.hairline
+                                border.width: 1
+                                implicitHeight: feedRow.implicitHeight + 12
 
                                 RowLayout {
                                     id: feedRow
                                     anchors.fill: parent
-                                    anchors.leftMargin: 8
-                                    anchors.rightMargin: 8
+                                    anchors.leftMargin: 9
+                                    anchors.rightMargin: 9
                                     spacing: 6
 
                                     Label {
                                         text: modelData.edge.toUpperCase()
-                                        font.pixelSize: 9
+                                        font.pixelSize: 10
                                         font.bold: true
                                         color: theme.accent
                                     }
@@ -183,31 +189,32 @@ Item {
                             }
                         }
 
-                        Item { Layout.fillHeight: true }
+                        Item { Layout.fillHeight: !root.narrowTop }
                     }
                 }
             }
 
             // Guided Calibration Controls Card
-            Rectangle {
+            OmarchySectionCard {
                 Layout.fillWidth: true
-                radius: theme.radius
-                color: theme.surface
-                border.color: Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.7)
-                border.width: 1
-                implicitHeight: calCol.implicitHeight + 28
+                implicitHeight: calCol.implicitHeight + 30
 
                 ColumnLayout {
                     id: calCol
                     anchors.fill: parent
-                    anchors.margins: 16
+                    anchors.margins: 15
                     spacing: 12
 
-                    RowLayout {
+                    GridLayout {
                         Layout.fillWidth: true
+                        columns: root.narrowHeader ? 1 : 2
+                        columnSpacing: 14
+                        rowSpacing: 10
+
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 2
+                            spacing: 3
+
                             Label {
                                 text: backend.calibratingEdge === ""
                                       ? "Guided Edge Calibration"
@@ -215,10 +222,12 @@ Item {
                                 font.pixelSize: theme.textSize + 2
                                 font.weight: Font.DemiBold
                                 color: theme.foreground
+                                wrapMode: Text.Wrap
+                                Layout.fillWidth: true
                             }
                             Label {
                                 text: backend.calibratingEdge === ""
-                                      ? "Measure your natural finger reach in safe test mode (system volume and brightness won't change while calibrating)."
+                                      ? "Measure your natural finger reach in safe test mode (system volume and brightness stay untouched while calibrating)."
                                       : ("Samples: " + backend.calibrationSamples + " / 20 · Suggested zone: " +
                                          Math.round(backend.calibrationSuggestedWidth * 100) + "% (" +
                                          backend.calibrationSuggestedMm.toFixed(1) + " mm)")
@@ -232,7 +241,9 @@ Item {
                         OmarchyButton {
                             visible: backend.calibratingEdge === ""
                             variant: "primary"
+                            iconName: "calibrate"
                             text: "Start Guided Wizard"
+                            Layout.alignment: root.narrowHeader ? Qt.AlignLeft : Qt.AlignRight | Qt.AlignVCenter
                             onClicked: backend.startCalibrationWizard()
                         }
                     }
@@ -244,20 +255,24 @@ Item {
                         value: backend.calibrationProgress
                     }
 
-                    // Idle quick single-edge calibrate buttons
-                    RowLayout {
+                    // Idle quick single-edge calibrate buttons (2x2 on narrow, 4x1 on wide)
+                    GridLayout {
                         visible: backend.calibratingEdge === ""
-                        spacing: 8
-                        OmarchyButton { text: "Calibrate Left"; onClicked: backend.startCalibration("left") }
-                        OmarchyButton { text: "Calibrate Right"; onClicked: backend.startCalibration("right") }
-                        OmarchyButton { text: "Calibrate Top"; onClicked: backend.startCalibration("top") }
-                        OmarchyButton { text: "Calibrate Bottom"; onClicked: backend.startCalibration("bottom") }
-                        Item { Layout.fillWidth: true }
+                        Layout.fillWidth: true
+                        columns: scroll.availableWidth < 500 ? 2 : 4
+                        columnSpacing: 8
+                        rowSpacing: 8
+
+                        OmarchyButton { Layout.fillWidth: true; compact: true; text: "Calibrate Left";   onClicked: backend.startCalibration("left") }
+                        OmarchyButton { Layout.fillWidth: true; compact: true; text: "Calibrate Right";  onClicked: backend.startCalibration("right") }
+                        OmarchyButton { Layout.fillWidth: true; compact: true; text: "Calibrate Top";    onClicked: backend.startCalibration("top") }
+                        OmarchyButton { Layout.fillWidth: true; compact: true; text: "Calibrate Bottom"; onClicked: backend.startCalibration("bottom") }
                     }
 
                     // Active calibration action buttons
-                    RowLayout {
+                    Flow {
                         visible: backend.calibratingEdge !== ""
+                        Layout.fillWidth: true
                         spacing: 8
 
                         OmarchyButton {
@@ -285,19 +300,15 @@ Item {
             }
 
             // Global Signal Filtering & Deadzone Tuning
-            Rectangle {
+            OmarchySectionCard {
                 Layout.fillWidth: true
-                radius: theme.radius
-                color: theme.surface
-                border.color: Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.7)
-                border.width: 1
-                implicitHeight: tuneCol.implicitHeight + 28
+                implicitHeight: tuneCol.implicitHeight + 30
 
                 ColumnLayout {
                     id: tuneCol
                     anchors.fill: parent
-                    anchors.margins: 16
-                    spacing: 10
+                    anchors.margins: 15
+                    spacing: 12
 
                     Label {
                         text: "Precision & Filtering"
@@ -306,47 +317,34 @@ Item {
                         color: theme.foreground
                     }
 
-                    GridLayout {
-                        Layout.fillWidth: true
-                        columns: 2
-                        columnSpacing: 18
-                        rowSpacing: 10
+                    OmarchySliderRow {
+                        label: "Corner deadzone"
+                        valueText: Math.round(backend.cornerDeadzone * 100) + "%"
+                        from: 0.0
+                        to: 0.22
+                        stepSize: 0.01
+                        value: backend.cornerDeadzone
+                        onMoved: function(v) { backend.cornerDeadzone = v }
+                    }
 
-                        Label {
-                            text: "Corner deadzone (" + Math.round(backend.cornerDeadzone * 100) + "%)"
-                            color: theme.muted
-                            font.pixelSize: theme.textSize
-                        }
-                        Slider {
-                            Layout.fillWidth: true
-                            from: 0.0; to: 0.22; stepSize: 0.01
-                            value: backend.cornerDeadzone
-                            onMoved: backend.cornerDeadzone = value
-                        }
+                    OmarchySliderRow {
+                        label: "Movement smoothing (EMA α)"
+                        valueText: backend.smoothingAlpha.toFixed(2)
+                        from: 0.10
+                        to: 1.00
+                        stepSize: 0.05
+                        value: backend.smoothingAlpha
+                        onMoved: function(v) { backend.smoothingAlpha = v }
+                    }
 
-                        Label {
-                            text: "Movement smoothing (EMA α = " + backend.smoothingAlpha.toFixed(2) + ")"
-                            color: theme.muted
-                            font.pixelSize: theme.textSize
-                        }
-                        Slider {
-                            Layout.fillWidth: true
-                            from: 0.10; to: 1.00; stepSize: 0.05
-                            value: backend.smoothingAlpha
-                            onMoved: backend.smoothingAlpha = value
-                        }
-
-                        Label {
-                            text: "Minimum hold before activation (" + backend.minGestureDurationMs + " ms)"
-                            color: theme.muted
-                            font.pixelSize: theme.textSize
-                        }
-                        Slider {
-                            Layout.fillWidth: true
-                            from: 0; to: 150; stepSize: 5
-                            value: backend.minGestureDurationMs
-                            onMoved: backend.minGestureDurationMs = Math.round(value)
-                        }
+                    OmarchySliderRow {
+                        label: "Minimum hold before activation"
+                        valueText: backend.minGestureDurationMs + " ms"
+                        from: 0
+                        to: 150
+                        stepSize: 5
+                        value: backend.minGestureDurationMs
+                        onMoved: function(v) { backend.minGestureDurationMs = Math.round(v) }
                     }
                 }
             }

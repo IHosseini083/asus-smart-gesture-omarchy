@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Dynamic Tiling-Responsive GUI & Unified Controls**:
+  - Lowered minimum window size (`420×460`) so half-screen and one-third Hyprland tiled splits fit without clipping or horizontal overflow.
+  - Adaptive navigation shell: automatically switches from a collapsible left sidebar (`Ctrl+B` icon rail) on wide screens (`>= 780px`) to a compact two-row top bar on narrow tiled windows (`< 780px`).
+  - Unified Omarchy control kit: custom vector icons (`OmarchyIcon`), inset-free focusable `OmarchyButton`, compact `OmarchyComboBox` with human-readable action names, compact `OmarchyStepper`, responsive `OmarchySliderRow`, `OmarchySwitch`, `OmarchyCheckBox`, and whisper-thin `OmarchyScrollBar`.
+  - Color-coded 2×2 / 4×1 edge selector cards and stacking/wrapping layouts across Gestures, Calibrate & Test, OSD & Rules, Diagnostics, and all dialogs.
+- **GitHub Link & Async Update Checker**:
+  - Added GitHub repository link and **About & Updates** (`Ctrl+U`) dialog accessible from the sidebar, collapsed icon rail, compact top bar, and Diagnostics page.
+  - Non-blocking `Qt6::Network` GitHub Releases check with strict semver comparison, 8s timeout, payload cap, and HTTPS host/path URL validation.
+- **CLI Window Sizing Flags**: Optional `--width`, `--height`, and `--collapsed` flags on `asus-smart-gesture-gui` for testing layouts.
+
+### Security & Fixes
+- Hardened daemon UNIX IPC socket with `umask(0077)` around `bind()`, `SO_PEERCRED` peer UID verification, client count cap (`32`), bounded read buffers (`16 KiB`), and `EINTR` handling.
+- Switched Hyprland socket writes to `send(..., MSG_NOSIGNAL)` to prevent `SIGPIPE` exits, bounded socket reads (`1 MiB`), and rejected control characters in dispatchers/arguments.
+- Restricted saved `config.toml` permissions to owner-only `0600`, added regular-file and `1 MiB` size checks in `load_config()`, and rejected control characters or invalid `Edge::None` app rules during validation.
+- Fixed runtime `paused` state being overwritten during unrelated config hot-reloads, made GUI pause/resume non-blocking over the active `QLocalSocket` with live subscriber broadcast, handled `systemctl` `FailedToStart`, and improved light-theme muted/semantic color contrast.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

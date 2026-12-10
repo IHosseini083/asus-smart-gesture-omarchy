@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 Item {
@@ -10,13 +9,28 @@ Item {
 
     property string selectedEdge: "left"
 
+    readonly property bool narrowHero: scroll.availableWidth < 600
+    readonly property bool narrowTabs: scroll.availableWidth < 560
+    readonly property bool narrowForm: scroll.availableWidth < 500
+    readonly property color hairline: theme.light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(1, 1, 1, 0.08)
+
+    function edgeColorFor(id) {
+        if (id === "left") return theme.accent
+        if (id === "right") return theme.cyan
+        if (id === "top") return theme.success
+        return theme.blue
+    }
+
     ScrollView {
+        id: scroll
         anchors.fill: parent
         contentWidth: availableWidth
         clip: true
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        ScrollBar.vertical: OmarchyScrollBar {}
 
         ColumnLayout {
-            width: parent.width
+            width: scroll.availableWidth - (scroll.ScrollBar.vertical.size < 1.0 ? 8 : 0)
             spacing: 14
 
             FirstRunBanner {
@@ -26,23 +40,22 @@ Item {
             }
 
             // Hero Touchpad Overview + Master Controls + Quick Presets
-            Rectangle {
+            OmarchySectionCard {
                 Layout.fillWidth: true
-                radius: theme.radius
-                color: theme.surface
-                border.color: Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.7)
-                border.width: 1
-                implicitHeight: heroRow.implicitHeight + 28
+                implicitHeight: heroGrid.implicitHeight + 28
 
-                RowLayout {
-                    id: heroRow
+                GridLayout {
+                    id: heroGrid
                     anchors.fill: parent
                     anchors.margins: 14
-                    spacing: 18
+                    columns: root.narrowHero ? 1 : 2
+                    columnSpacing: 18
+                    rowSpacing: 14
 
                     TouchpadCanvas {
-                        Layout.preferredWidth: 280
-                        Layout.preferredHeight: 192
+                        Layout.preferredWidth: root.narrowHero ? Math.min(320, scroll.availableWidth - 28) : 272
+                        Layout.preferredHeight: root.narrowHero ? 156 : 182
+                        Layout.alignment: root.narrowHero ? Qt.AlignHCenter : Qt.AlignVCenter
                         compact: true
                         interactiveSelect: true
                         selectedEdge: root.selectedEdge
@@ -51,55 +64,68 @@ Item {
 
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 10
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 12
 
                         RowLayout {
                             Layout.fillWidth: true
+                            spacing: 10
+
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 2
+
                                 Label {
                                     text: "Edge Gestures"
                                     font.pixelSize: theme.textSize + 4
                                     font.weight: Font.DemiBold
                                     color: theme.foreground
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
                                 }
                                 Label {
-                                    text: "Passive read-only edge sensing — zero cursor latency."
+                                    text: "Passive read-only edge sensing with zero cursor latency."
                                     font.pixelSize: theme.textSize - 1
                                     color: theme.muted
                                     wrapMode: Text.Wrap
                                     Layout.fillWidth: true
                                 }
                             }
-                            Switch {
+
+                            OmarchySwitch {
                                 checked: backend.gesturesEnabled
                                 onToggled: backend.gesturesEnabled = checked
                             }
                         }
 
-                        // Quick Presets Row
+                        // Quick Presets
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 6
+
                             Label {
-                                text: "QUICK PRESETS"
-                                font.pixelSize: theme.textSize - 2
-                                font.weight: Font.DemiBold
-                                font.letterSpacing: 0.8
+                                text: "Quick presets"
+                                font.pixelSize: theme.textSize - 1
+                                font.weight: Font.Medium
                                 color: theme.muted
                             }
-                            RowLayout {
+
+                            Flow {
+                                Layout.fillWidth: true
                                 spacing: 8
+
                                 OmarchyButton {
+                                    compact: true
                                     text: "Balanced"
                                     onClicked: backend.applyPreset("balanced")
                                 }
                                 OmarchyButton {
+                                    compact: true
                                     text: "Wide Comfort"
                                     onClicked: backend.applyPreset("comfort")
                                 }
                                 OmarchyButton {
+                                    compact: true
                                     text: "Precision"
                                     onClicked: backend.applyPreset("precision")
                                 }
@@ -107,14 +133,16 @@ Item {
                         }
 
                         // Safety Toggles
-                        RowLayout {
+                        Flow {
+                            Layout.fillWidth: true
                             spacing: 14
-                            CheckBox {
+
+                            OmarchyCheckBox {
                                 text: "Cancel on multi-touch"
                                 checked: backend.cancelOnMultitouch
                                 onToggled: backend.cancelOnMultitouch = checked
                             }
-                            CheckBox {
+                            OmarchyCheckBox {
                                 text: "Cancel on click"
                                 checked: backend.cancelOnClick
                                 onToggled: backend.cancelOnClick = checked
@@ -124,38 +152,107 @@ Item {
                 }
             }
 
-            // Segmented Edge Selector Strip
-            RowLayout {
+            // Adaptive Edge Selector (2x2 on narrow tiled windows, 4x1 on wide)
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                columns: root.narrowTabs ? 2 : 4
+                columnSpacing: 8
+                rowSpacing: 8
 
                 Repeater {
                     model: [
-                        { id: "left",   label: "Left · Volume",     on: backend.leftEnabled },
-                        { id: "right",  label: "Right · Brightness", on: backend.rightEnabled },
-                        { id: "top",    label: "Top · Media",        on: backend.topEnabled },
-                        { id: "bottom", label: "Bottom · Workspace", on: backend.bottomEnabled }
+                        { id: "left",   title: "Left",   role: "Volume",     on: backend.leftEnabled },
+                        { id: "right",  title: "Right",  role: "Brightness", on: backend.rightEnabled },
+                        { id: "top",    title: "Top",    role: "Media",      on: backend.topEnabled },
+                        { id: "bottom", title: "Bottom", role: "Workspaces", on: backend.bottomEnabled }
                     ]
 
-                    OmarchyButton {
+                    Button {
+                        id: edgeTab
                         required property var modelData
+                        readonly property bool selected: root.selectedEdge === modelData.id
+                        readonly property color edgeCol: root.edgeColorFor(modelData.id)
+
                         Layout.fillWidth: true
-                        active: root.selectedEdge === modelData.id
-                        text: modelData.label + (modelData.on ? "" : " (Off)")
+                        Layout.preferredHeight: 48
+                        topInset: 0
+                        bottomInset: 0
+                        leftInset: 0
+                        rightInset: 0
+                        topPadding: 0
+                        bottomPadding: 0
+                        leftPadding: 0
+                        rightPadding: 0
+                        hoverEnabled: true
+                        flat: true
+
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+
+                        background: Rectangle {
+                            radius: Math.min(8, theme.radius)
+                            color: edgeTab.selected
+                                   ? Qt.rgba(edgeTab.edgeCol.r, edgeTab.edgeCol.g, edgeTab.edgeCol.b, theme.light ? 0.14 : 0.18)
+                                   : (edgeTab.hovered
+                                      ? (theme.light ? Qt.rgba(0, 0, 0, 0.05) : Qt.rgba(1, 1, 1, 0.07))
+                                      : theme.surface)
+                            border.width: edgeTab.visualFocus ? 2 : 1
+                            border.color: edgeTab.visualFocus
+                                          ? theme.accent
+                                          : (edgeTab.selected
+                                             ? Qt.rgba(edgeTab.edgeCol.r, edgeTab.edgeCol.g, edgeTab.edgeCol.b, 0.78)
+                                             : root.hairline)
+                            Behavior on color { ColorAnimation { duration: 100 } }
+                            Behavior on border.color { ColorAnimation { duration: 100 } }
+                        }
+
+                        contentItem: RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 10
+                            spacing: 9
+
+                            Rectangle {
+                                Layout.preferredWidth: 8
+                                Layout.preferredHeight: 8
+                                radius: 4
+                                color: edgeTab.modelData.on ? edgeTab.edgeCol : theme.muted
+                                opacity: edgeTab.modelData.on ? 1.0 : 0.45
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+
+                                Label {
+                                    text: edgeTab.modelData.title
+                                    font.pixelSize: theme.textSize
+                                    font.weight: edgeTab.selected ? Font.DemiBold : Font.Medium
+                                    color: theme.foreground
+                                    opacity: edgeTab.modelData.on ? 1.0 : 0.65
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+
+                                Label {
+                                    text: edgeTab.modelData.on ? edgeTab.modelData.role : "Off"
+                                    font.pixelSize: theme.textSize - 2
+                                    color: edgeTab.selected && edgeTab.modelData.on ? edgeTab.edgeCol : theme.muted
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                            }
+                        }
+
                         onClicked: root.selectedEdge = modelData.id
                     }
                 }
             }
 
             // Focused Inspector Card for the Selected Edge
-            Rectangle {
+            OmarchySectionCard {
                 id: inspectorCard
                 Layout.fillWidth: true
-                radius: theme.radius
-                color: theme.surface
-                border.color: Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.7)
-                border.width: 1
-                implicitHeight: edgeCol.implicitHeight + 28
+                implicitHeight: edgeCol.implicitHeight + 30
 
                 readonly property bool isLeft: root.selectedEdge === "left"
                 readonly property bool isRight: root.selectedEdge === "right"
@@ -168,25 +265,30 @@ Item {
                 ColumnLayout {
                     id: edgeCol
                     anchors.fill: parent
-                    anchors.margins: 16
-                    spacing: 12
+                    anchors.margins: 15
+                    spacing: 14
 
+                    // Inspector Header
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 10
 
                         ColumnLayout {
+                            Layout.fillWidth: true
                             spacing: 2
+
                             Label {
                                 text: {
-                                    if (root.selectedEdge === "left") return "Left Edge — Volume Control"
-                                    if (root.selectedEdge === "right") return "Right Edge — Display Brightness"
-                                    if (root.selectedEdge === "top") return "Top Edge — Media Playback (MPRIS)"
-                                    return "Bottom Edge — Hyprland Workspaces"
+                                    if (root.selectedEdge === "left") return "Left Edge: Volume Control"
+                                    if (root.selectedEdge === "right") return "Right Edge: Display Brightness"
+                                    if (root.selectedEdge === "top") return "Top Edge: Media Playback"
+                                    return "Bottom Edge: Hyprland Workspaces"
                                 }
                                 font.pixelSize: theme.textSize + 2
                                 font.weight: Font.DemiBold
                                 color: theme.foreground
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
                             }
                             Label {
                                 text: "Active border: " + Math.round(inspectorCard.edgeWidth * 100) + "% (" +
@@ -194,18 +296,21 @@ Item {
                                 font.pixelSize: theme.textSize - 1
                                 font.family: "monospace"
                                 color: theme.muted
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
                             }
                         }
 
-                        Item { Layout.fillWidth: true }
-
                         OmarchyButton {
+                            compact: true
                             variant: "ghost"
-                            text: "Reset Edge"
+                            iconName: "reset"
+                            text: root.narrowForm ? "Reset" : "Reset Edge"
+                            tooltipText: "Reset this edge to defaults"
                             onClicked: root.requestResetEdge(root.selectedEdge)
                         }
 
-                        Switch {
+                        OmarchySwitch {
                             checked: inspectorCard.edgeOn
                             onToggled: {
                                 if (root.selectedEdge === "left") backend.leftEnabled = checked
@@ -219,47 +324,42 @@ Item {
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 1
-                        color: Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.5)
+                        color: root.hairline
                     }
 
-                    GridLayout {
+                    // Zone & Sensitivity Sliders
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        columns: 2
-                        columnSpacing: 18
-                        rowSpacing: 10
+                        spacing: 12
                         enabled: inspectorCard.edgeOn
+                        opacity: enabled ? 1.0 : 0.55
 
-                        Label {
-                            text: (root.selectedEdge === "top" || root.selectedEdge === "bottom")
-                                  ? "Zone height (" + Math.round(inspectorCard.edgeWidth * 100) + "% · " +
-                                    inspectorCard.edgeMm.toFixed(1) + " mm)"
-                                  : "Zone width (" + Math.round(inspectorCard.edgeWidth * 100) + "% · " +
-                                    inspectorCard.edgeMm.toFixed(1) + " mm)"
-                            color: theme.muted
-                            font.pixelSize: theme.textSize
-                        }
-                        Slider {
-                            Layout.fillWidth: true
-                            from: 0.04; to: 0.25; stepSize: 0.01
+                        OmarchySliderRow {
+                            label: (root.selectedEdge === "top" || root.selectedEdge === "bottom")
+                                   ? "Zone height"
+                                   : "Zone width"
+                            valueText: Math.round(inspectorCard.edgeWidth * 100) + "% · " +
+                                       inspectorCard.edgeMm.toFixed(1) + " mm"
+                            from: 0.04
+                            to: 0.25
+                            stepSize: 0.01
                             value: inspectorCard.edgeWidth
-                            onMoved: {
-                                if (root.selectedEdge === "left") backend.leftZoneWidth = value
-                                else if (root.selectedEdge === "right") backend.rightZoneWidth = value
-                                else if (root.selectedEdge === "top") backend.topZoneWidth = value
-                                else backend.bottomZoneWidth = value
+                            onMoved: function(v) {
+                                if (root.selectedEdge === "left") backend.leftZoneWidth = v
+                                else if (root.selectedEdge === "right") backend.rightZoneWidth = v
+                                else if (root.selectedEdge === "top") backend.topZoneWidth = v
+                                else backend.bottomZoneWidth = v
                             }
                         }
 
-                        // Step distance (Left/Right) OR Swipe threshold (Top/Bottom)
-                        Label {
-                            text: (root.selectedEdge === "left" || root.selectedEdge === "right")
-                                  ? "Slide travel per tick (" + Math.round((root.selectedEdge === "left" ? backend.leftStepDistance : backend.rightStepDistance) * 100) + "%)"
-                                  : "Swipe trigger threshold (" + Math.round((root.selectedEdge === "top" ? backend.topThreshold : backend.bottomThreshold) * 100) + "%)"
-                            color: theme.muted
-                            font.pixelSize: theme.textSize
-                        }
-                        Slider {
-                            Layout.fillWidth: true
+                        OmarchySliderRow {
+                            label: (root.selectedEdge === "left" || root.selectedEdge === "right")
+                                   ? "Slide travel per tick"
+                                   : "Swipe trigger threshold"
+                            valueText: Math.round((root.selectedEdge === "left" ? backend.leftStepDistance
+                                                   : (root.selectedEdge === "right" ? backend.rightStepDistance
+                                                   : (root.selectedEdge === "top" ? backend.topThreshold
+                                                   : backend.bottomThreshold))) * 100) + "%"
                             from: (root.selectedEdge === "left" || root.selectedEdge === "right") ? 0.02 : 0.05
                             to: (root.selectedEdge === "left" || root.selectedEdge === "right") ? 0.14 : 0.28
                             stepSize: 0.005
@@ -269,141 +369,198 @@ Item {
                                 if (root.selectedEdge === "top") return backend.topThreshold
                                 return backend.bottomThreshold
                             }
-                            onMoved: {
-                                if (root.selectedEdge === "left") backend.leftStepDistance = value
-                                else if (root.selectedEdge === "right") backend.rightStepDistance = value
-                                else if (root.selectedEdge === "top") backend.topThreshold = value
-                                else backend.bottomThreshold = value
+                            onMoved: function(v) {
+                                if (root.selectedEdge === "left") backend.leftStepDistance = v
+                                else if (root.selectedEdge === "right") backend.rightStepDistance = v
+                                else if (root.selectedEdge === "top") backend.topThreshold = v
+                                else backend.bottomThreshold = v
                             }
                         }
 
-                        // Left-specific Volume Step + Max
-                        Label {
-                            visible: root.selectedEdge === "left"
-                            text: "Volume step (" + backend.volumeStep + "% · max " + backend.volumeMax + "%)"
-                            color: theme.muted
-                            font.pixelSize: theme.textSize
-                        }
-                        RowLayout {
+                        // Left-specific: Volume Step + Max Volume Limit
+                        GridLayout {
                             visible: root.selectedEdge === "left"
                             Layout.fillWidth: true
-                            spacing: 10
-                            Slider {
-                                Layout.fillWidth: true
-                                from: 1; to: 15; stepSize: 1
+                            columns: root.narrowForm ? 1 : 2
+                            columnSpacing: 16
+                            rowSpacing: 10
+
+                            OmarchySliderRow {
+                                label: "Volume step"
+                                valueText: backend.volumeStep + "%"
+                                from: 1
+                                to: 15
+                                stepSize: 1
                                 value: backend.volumeStep
-                                onMoved: backend.volumeStep = Math.round(value)
+                                onMoved: function(v) { backend.volumeStep = Math.round(v) }
                             }
-                            SpinBox {
-                                from: 50; to: 150; stepSize: 5
-                                value: backend.volumeMax
-                                onValueModified: backend.volumeMax = value
+
+                            RowLayout {
+                                Layout.fillWidth: root.narrowForm
+                                Layout.alignment: root.narrowForm ? Qt.AlignLeft : Qt.AlignBottom
+                                spacing: 10
+
+                                Label {
+                                    text: "Max volume"
+                                    font.pixelSize: theme.textSize
+                                    color: theme.muted
+                                    Layout.fillWidth: root.narrowForm
+                                }
+
+                                OmarchyStepper {
+                                    from: 50
+                                    to: 150
+                                    stepSize: 5
+                                    value: backend.volumeMax
+                                    suffix: "%"
+                                    onValueModified: function(v) { backend.volumeMax = v }
+                                }
                             }
                         }
 
-                        // Right-specific Brightness Step + External DDC
-                        Label {
-                            visible: root.selectedEdge === "right"
-                            text: "Brightness step (" + backend.brightnessStep + "% · floor " + backend.brightnessMin + "%)"
-                            color: theme.muted
-                            font.pixelSize: theme.textSize
-                        }
-                        RowLayout {
+                        // Right-specific: Brightness Step + External DDC
+                        ColumnLayout {
                             visible: root.selectedEdge === "right"
                             Layout.fillWidth: true
                             spacing: 10
-                            Slider {
-                                Layout.fillWidth: true
-                                from: 1; to: 15; stepSize: 1
+
+                            OmarchySliderRow {
+                                label: "Brightness step (floor " + backend.brightnessMin + "%)"
+                                valueText: backend.brightnessStep + "%"
+                                from: 1
+                                to: 15
+                                stepSize: 1
                                 value: backend.brightnessStep
-                                onMoved: backend.brightnessStep = Math.round(value)
+                                onMoved: function(v) { backend.brightnessStep = Math.round(v) }
                             }
-                            CheckBox {
-                                text: "DDC external"
+
+                            OmarchyCheckBox {
+                                Layout.fillWidth: true
+                                text: "Control external monitors via DDC/CI"
                                 checked: backend.includeExternalDdc
                                 onToggled: backend.includeExternalDdc = checked
                             }
                         }
 
-                        // Action Mappings
-                        Label {
-                            text: (root.selectedEdge === "left" || root.selectedEdge === "right")
-                                  ? "Slide up / slide down"
-                                  : "Slide right / slide left"
-                            color: theme.muted
-                            font.pixelSize: theme.textSize
-                        }
-                        RowLayout {
+                        Rectangle {
                             Layout.fillWidth: true
-                            spacing: 8
-                            ComboBox {
-                                Layout.fillWidth: true
-                                model: backend.availableActions
-                                currentIndex: {
-                                    var a = root.selectedEdge === "left" ? backend.leftActionIncrease
-                                            : (root.selectedEdge === "right" ? backend.rightActionIncrease
-                                            : (root.selectedEdge === "top" ? backend.topActionIncrease : backend.bottomActionIncrease))
-                                    return Math.max(0, backend.availableActions.indexOf(a))
-                                }
-                                onActivated: {
-                                    if (root.selectedEdge === "left") backend.leftActionIncrease = currentText
-                                    else if (root.selectedEdge === "right") backend.rightActionIncrease = currentText
-                                    else if (root.selectedEdge === "top") backend.topActionIncrease = currentText
-                                    else backend.bottomActionIncrease = currentText
-                                }
-                            }
-                            ComboBox {
-                                Layout.fillWidth: true
-                                model: backend.availableActions
-                                currentIndex: {
-                                    var a = root.selectedEdge === "left" ? backend.leftActionDecrease
-                                            : (root.selectedEdge === "right" ? backend.rightActionDecrease
-                                            : (root.selectedEdge === "top" ? backend.topActionDecrease : backend.bottomActionDecrease))
-                                    return Math.max(0, backend.availableActions.indexOf(a))
-                                }
-                                onActivated: {
-                                    if (root.selectedEdge === "left") backend.leftActionDecrease = currentText
-                                    else if (root.selectedEdge === "right") backend.rightActionDecrease = currentText
-                                    else if (root.selectedEdge === "top") backend.topActionDecrease = currentText
-                                    else backend.bottomActionDecrease = currentText
-                                }
-                            }
+                            Layout.preferredHeight: 1
+                            color: root.hairline
+                            Layout.topMargin: 2
                         }
 
-                        Label {
-                            text: "Quick edge tap"
-                            color: theme.muted
-                            font.pixelSize: theme.textSize
-                        }
-                        RowLayout {
+                        // Action Mappings (2-column on wide, 1-column stacked on narrow)
+                        GridLayout {
                             Layout.fillWidth: true
-                            spacing: 12
-                            ComboBox {
+                            columns: root.narrowForm ? 1 : 2
+                            columnSpacing: 12
+                            rowSpacing: 10
+
+                            ColumnLayout {
                                 Layout.fillWidth: true
-                                model: backend.availableActions
-                                currentIndex: {
-                                    var a = root.selectedEdge === "left" ? backend.leftActionTap
-                                            : (root.selectedEdge === "right" ? backend.rightActionTap
-                                            : (root.selectedEdge === "top" ? backend.topActionTap : backend.bottomActionTap))
-                                    return Math.max(0, backend.availableActions.indexOf(a))
+                                spacing: 4
+                                Label {
+                                    text: (root.selectedEdge === "left" || root.selectedEdge === "right")
+                                          ? "Slide up"
+                                          : "Slide right"
+                                    font.pixelSize: theme.textSize - 1
+                                    color: theme.muted
                                 }
-                                onActivated: {
-                                    if (root.selectedEdge === "left") backend.leftActionTap = currentText
-                                    else if (root.selectedEdge === "right") backend.rightActionTap = currentText
-                                    else if (root.selectedEdge === "top") backend.topActionTap = currentText
-                                    else backend.bottomActionTap = currentText
+                                OmarchyComboBox {
+                                    Layout.fillWidth: true
+                                    model: backend.availableActions
+                                    displayMapper: function(v) { return backend.actionDisplayName(v) }
+                                    currentIndex: {
+                                        var a = root.selectedEdge === "left" ? backend.leftActionIncrease
+                                                : (root.selectedEdge === "right" ? backend.rightActionIncrease
+                                                : (root.selectedEdge === "top" ? backend.topActionIncrease : backend.bottomActionIncrease))
+                                        return Math.max(0, backend.availableActions.indexOf(a))
+                                    }
+                                    onActivated: {
+                                        if (root.selectedEdge === "left") backend.leftActionIncrease = currentText
+                                        else if (root.selectedEdge === "right") backend.rightActionIncrease = currentText
+                                        else if (root.selectedEdge === "top") backend.topActionIncrease = currentText
+                                        else backend.bottomActionIncrease = currentText
+                                    }
                                 }
                             }
-                            CheckBox {
-                                text: "Invert direction"
-                                checked: root.selectedEdge === "left" ? backend.leftInvert
-                                         : (root.selectedEdge === "right" ? backend.rightInvert
-                                         : (root.selectedEdge === "top" ? backend.topInvert : backend.bottomInvert))
-                                onToggled: {
-                                    if (root.selectedEdge === "left") backend.leftInvert = checked
-                                    else if (root.selectedEdge === "right") backend.rightInvert = checked
-                                    else if (root.selectedEdge === "top") backend.topInvert = checked
-                                    else backend.bottomInvert = checked
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label {
+                                    text: (root.selectedEdge === "left" || root.selectedEdge === "right")
+                                          ? "Slide down"
+                                          : "Slide left"
+                                    font.pixelSize: theme.textSize - 1
+                                    color: theme.muted
+                                }
+                                OmarchyComboBox {
+                                    Layout.fillWidth: true
+                                    model: backend.availableActions
+                                    displayMapper: function(v) { return backend.actionDisplayName(v) }
+                                    currentIndex: {
+                                        var a = root.selectedEdge === "left" ? backend.leftActionDecrease
+                                                : (root.selectedEdge === "right" ? backend.rightActionDecrease
+                                                : (root.selectedEdge === "top" ? backend.topActionDecrease : backend.bottomActionDecrease))
+                                        return Math.max(0, backend.availableActions.indexOf(a))
+                                    }
+                                    onActivated: {
+                                        if (root.selectedEdge === "left") backend.leftActionDecrease = currentText
+                                        else if (root.selectedEdge === "right") backend.rightActionDecrease = currentText
+                                        else if (root.selectedEdge === "top") backend.topActionDecrease = currentText
+                                        else backend.bottomActionDecrease = currentText
+                                    }
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label {
+                                    text: "Quick edge tap"
+                                    font.pixelSize: theme.textSize - 1
+                                    color: theme.muted
+                                }
+                                OmarchyComboBox {
+                                    Layout.fillWidth: true
+                                    model: backend.availableActions
+                                    displayMapper: function(v) { return backend.actionDisplayName(v) }
+                                    currentIndex: {
+                                        var a = root.selectedEdge === "left" ? backend.leftActionTap
+                                                : (root.selectedEdge === "right" ? backend.rightActionTap
+                                                : (root.selectedEdge === "top" ? backend.topActionTap : backend.bottomActionTap))
+                                        return Math.max(0, backend.availableActions.indexOf(a))
+                                    }
+                                    onActivated: {
+                                        if (root.selectedEdge === "left") backend.leftActionTap = currentText
+                                        else if (root.selectedEdge === "right") backend.rightActionTap = currentText
+                                        else if (root.selectedEdge === "top") backend.topActionTap = currentText
+                                        else backend.bottomActionTap = currentText
+                                    }
+                                }
+                            }
+
+                            Item {
+                                Layout.fillWidth: true
+                                implicitHeight: invertCheck.implicitHeight + (root.narrowForm ? 0 : 20)
+
+                                OmarchyCheckBox {
+                                    id: invertCheck
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: root.narrowForm ? 0 : 4
+                                    text: "Invert slide direction"
+                                    checked: root.selectedEdge === "left" ? backend.leftInvert
+                                             : (root.selectedEdge === "right" ? backend.rightInvert
+                                             : (root.selectedEdge === "top" ? backend.topInvert : backend.bottomInvert))
+                                    onToggled: {
+                                        if (root.selectedEdge === "left") backend.leftInvert = checked
+                                        else if (root.selectedEdge === "right") backend.rightInvert = checked
+                                        else if (root.selectedEdge === "top") backend.topInvert = checked
+                                        else backend.bottomInvert = checked
+                                    }
                                 }
                             }
                         }

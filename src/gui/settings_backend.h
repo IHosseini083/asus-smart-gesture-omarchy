@@ -12,14 +12,28 @@
 #include <optional>
 
 class QLocalSocket;
+class QNetworkAccessManager;
+class QNetworkReply;
 
 namespace asg {
+
+struct UpdateCheckResult {
+    bool valid = false;
+    bool update_available = false;
+    QString latest_version;
+    QString release_url;
+    QString error;
+};
+
+bool is_newer_version(const QString& latest, const QString& current);
+UpdateCheckResult parse_github_release_json(const QByteArray& payload, const QString& current_version);
 
 class SettingsBackend : public QObject {
     Q_OBJECT
 
     // General & service state
     Q_PROPERTY(QString appVersion READ appVersion CONSTANT)
+    Q_PROPERTY(QString repoUrl READ repoUrl CONSTANT)
     Q_PROPERTY(QString configPath READ configPath CONSTANT)
     Q_PROPERTY(bool gesturesEnabled READ gesturesEnabled WRITE setGesturesEnabled NOTIFY configChanged)
     Q_PROPERTY(QString selectedDevice READ selectedDevice WRITE setSelectedDevice NOTIFY configChanged)
@@ -122,9 +136,13 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(double calibrationSuggestedWidth READ calibrationSuggestedWidth NOTIFY calibrationChanged)
     Q_PROPERTY(double calibrationSuggestedMm READ calibrationSuggestedMm NOTIFY calibrationChanged)
 
-    // Undo / reset & status banner
+    // Undo / reset, updates & status banner
     Q_PROPERTY(bool canUndoReset READ canUndoReset NOTIFY undoStateChanged)
     Q_PROPERTY(QString statusBanner READ statusBanner NOTIFY statusBannerChanged)
+    Q_PROPERTY(QString updateState READ updateState NOTIFY updateChanged)
+    Q_PROPERTY(QString updateMessage READ updateMessage NOTIFY updateChanged)
+    Q_PROPERTY(QString latestVersion READ latestVersion NOTIFY updateChanged)
+    Q_PROPERTY(QString latestReleaseUrl READ latestReleaseUrl NOTIFY updateChanged)
 
 public:
     explicit SettingsBackend(const std::filesystem::path& config_path = {},
@@ -133,6 +151,7 @@ public:
     ~SettingsBackend() override;
 
     QString appVersion() const;
+    QString repoUrl() const;
     QString configPath() const;
 
     bool gesturesEnabled() const { return cfg_.general.enabled; }
@@ -285,6 +304,10 @@ public:
 
     bool canUndoReset() const { return undo_snapshot_.has_value(); }
     QString statusBanner() const { return status_banner_; }
+    QString updateState() const { return update_state_; }
+    QString updateMessage() const { return update_message_; }
+    QString latestVersion() const { return latest_version_; }
+    QString latestReleaseUrl() const { return latest_release_url_; }
 
     Q_INVOKABLE double zoneWidthMm(const QString& edge) const;
     Q_INVOKABLE void refreshDiagnostics();
@@ -319,6 +342,9 @@ public:
     Q_INVOKABLE void copyDiagnosticsToClipboard();
     Q_INVOKABLE void openConfigFolder();
     Q_INVOKABLE QString diagnosticsPlainText() const;
+    Q_INVOKABLE void checkForUpdates();
+    Q_INVOKABLE void openGitHubRepo();
+    Q_INVOKABLE void openLatestRelease();
 
 signals:
     void configChanged();
@@ -328,6 +354,7 @@ signals:
     void undoStateChanged();
     void openWindowsChanged();
     void statusBannerChanged();
+    void updateChanged();
 
 private:
     void schedule_save();
@@ -380,6 +407,13 @@ private:
     double calibration_suggested_width_ = 0.09;
 
     QString status_banner_;
+
+    QNetworkAccessManager* net_ = nullptr;
+    QNetworkReply* active_update_reply_ = nullptr;
+    QString update_state_{"idle"};
+    QString update_message_{"Not checked yet"};
+    QString latest_version_;
+    QString latest_release_url_;
 };
 
 }  // namespace asg

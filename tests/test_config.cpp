@@ -4,6 +4,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <sys/stat.h>
 #include <unistd.h>
 
 using namespace asg;
@@ -46,6 +47,10 @@ void test_round_trip_atomic_save_and_load() {
     ASG_CHECK(saved);
     ASG_CHECK(err.empty());
 
+    struct stat st{};
+    ASG_CHECK(::stat(cfg_path.c_str(), &st) == 0);
+    ASG_CHECK((st.st_mode & 0777) == 0600);
+
     const auto loaded = load_config(cfg_path);
     ASG_CHECK(loaded.ok());
     ASG_CHECK(loaded.loaded_from_file);
@@ -78,6 +83,14 @@ void test_invalid_configs_rejected() {
     Config bad_step = Config::defaults();
     bad_step.volume.step_percent = 99;
     ASG_CHECK(!validate_config(bad_step).empty());
+
+    Config bad_ctrl = Config::defaults();
+    bad_ctrl.left.action_increase = "hypr:exec\nreboot";
+    ASG_CHECK(!validate_config(bad_ctrl).empty());
+
+    Config bad_rule = Config::defaults();
+    bad_rule.app_rules.push_back({"firefox", Edge::None, "none", "none", "none"});
+    ASG_CHECK(!validate_config(bad_rule).empty());
 }
 
 }  // namespace

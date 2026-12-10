@@ -51,7 +51,7 @@ if (( ${#missing_cmds[@]} > 0 )); then
     exit 1
 fi
 
-for pc in libevdev libudev tomlplusplus Qt6Core Qt6DBus Qt6Quick Qt6WaylandClient; do
+for pc in libevdev libudev tomlplusplus Qt6Core Qt6DBus Qt6Network Qt6Quick Qt6WaylandClient; do
     if ! pkg-config --exists "$pc" 2>/dev/null; then
         error "Missing development library via pkg-config: $pc"
         echo "Install required packages on Arch/Omarchy:"

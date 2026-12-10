@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Material
 import QtQuick.Layouts
 
 Item {
@@ -8,6 +7,10 @@ Item {
     signal requestFactoryReset()
     signal requestAddAppRule()
     signal requestEditAppRule(int index, var rule)
+
+    readonly property bool narrowForm: scroll.availableWidth < 500
+    readonly property bool ultraNarrow: scroll.availableWidth < 430
+    readonly property color hairline: theme.light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(1, 1, 1, 0.08)
 
     function edgeAccentColor(edge) {
         if (edge === "left") return theme.accent
@@ -17,115 +20,136 @@ Item {
     }
 
     ScrollView {
+        id: scroll
         anchors.fill: parent
         contentWidth: availableWidth
         clip: true
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        ScrollBar.vertical: OmarchyScrollBar {}
 
         ColumnLayout {
-            width: parent.width
+            width: scroll.availableWidth - (scroll.ScrollBar.vertical.size < 1.0 ? 8 : 0)
             spacing: 14
 
             // OSD Settings Card
-            Rectangle {
+            OmarchySectionCard {
                 Layout.fillWidth: true
-                radius: theme.radius
-                color: theme.surface
-                border.color: Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.7)
-                border.width: 1
-                implicitHeight: osdCol.implicitHeight + 28
+                implicitHeight: osdCol.implicitHeight + 30
 
                 ColumnLayout {
                     id: osdCol
                     anchors.fill: parent
-                    anchors.margins: 16
-                    spacing: 10
+                    anchors.margins: 15
+                    spacing: 12
 
                     RowLayout {
                         Layout.fillWidth: true
+                        spacing: 10
+
                         Label {
                             text: "On-Screen Display (OSD)"
                             font.pixelSize: theme.textSize + 2
                             font.weight: Font.DemiBold
                             color: theme.foreground
+                            elide: Text.ElideRight
                             Layout.fillWidth: true
                         }
                         OmarchyButton {
-                            text: "Preview OSD"
+                            compact: true
+                            text: root.ultraNarrow ? "Preview" : "Preview OSD"
                             onClicked: backend.testOsd()
                         }
-                        Switch {
+                        OmarchySwitch {
                             checked: backend.osdEnabled
                             onToggled: backend.osdEnabled = checked
                         }
                     }
 
-                    GridLayout {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        columns: 2
-                        columnSpacing: 18
-                        rowSpacing: 8
+                        spacing: 12
                         enabled: backend.osdEnabled
+                        opacity: enabled ? 1.0 : 0.55
 
-                        Label { text: "OSD backend"; color: theme.muted; font.pixelSize: theme.textSize }
-                        ComboBox {
+                        GridLayout {
                             Layout.fillWidth: true
-                            model: ["auto", "omarchy", "wayland", "none"]
-                            currentIndex: Math.max(0, model.indexOf(backend.osdBackend))
-                            onActivated: backend.osdBackend = currentText
+                            columns: root.narrowForm ? 1 : 2
+                            columnSpacing: 12
+                            rowSpacing: 10
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label { text: "OSD backend"; color: theme.muted; font.pixelSize: theme.textSize - 1 }
+                                OmarchyComboBox {
+                                    Layout.fillWidth: true
+                                    model: ["auto", "omarchy", "wayland", "none"]
+                                    currentIndex: Math.max(0, model.indexOf(backend.osdBackend))
+                                    onActivated: backend.osdBackend = currentText
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+                                Label { text: "Overlay position (Wayland OSD)"; color: theme.muted; font.pixelSize: theme.textSize - 1 }
+                                OmarchyComboBox {
+                                    Layout.fillWidth: true
+                                    model: ["bottom-center", "top-center", "top-right", "bottom-right"]
+                                    currentIndex: Math.max(0, model.indexOf(backend.osdPosition))
+                                    onActivated: backend.osdPosition = currentText
+                                }
+                            }
                         }
 
-                        Label { text: "Overlay position (Wayland OSD)"; color: theme.muted; font.pixelSize: theme.textSize }
-                        ComboBox {
-                            Layout.fillWidth: true
-                            model: ["bottom-center", "top-center", "top-right", "bottom-right"]
-                            currentIndex: Math.max(0, model.indexOf(backend.osdPosition))
-                            onActivated: backend.osdPosition = currentText
-                        }
-
-                        Label { text: "Overlay scale (" + Math.round(backend.osdScale * 100) + "%)"; color: theme.muted; font.pixelSize: theme.textSize }
-                        Slider {
-                            Layout.fillWidth: true
-                            from: 0.75; to: 1.75; stepSize: 0.05
+                        OmarchySliderRow {
+                            label: "Overlay scale"
+                            valueText: Math.round(backend.osdScale * 100) + "%"
+                            from: 0.75
+                            to: 1.75
+                            stepSize: 0.05
                             value: backend.osdScale
-                            onMoved: backend.osdScale = value
+                            onMoved: function(v) { backend.osdScale = v }
                         }
 
-                        Label { text: "Auto-dismiss (" + backend.osdDurationMs + " ms)"; color: theme.muted; font.pixelSize: theme.textSize }
-                        Slider {
-                            Layout.fillWidth: true
-                            from: 400; to: 3000; stepSize: 100
+                        OmarchySliderRow {
+                            label: "Auto-dismiss delay"
+                            valueText: backend.osdDurationMs + " ms"
+                            from: 400
+                            to: 3000
+                            stepSize: 100
                             value: backend.osdDurationMs
-                            onMoved: backend.osdDurationMs = Math.round(value)
+                            onMoved: function(v) { backend.osdDurationMs = Math.round(v) }
                         }
                     }
                 }
             }
 
             // App-Specific Overrides Card
-            Rectangle {
+            OmarchySectionCard {
                 Layout.fillWidth: true
-                radius: theme.radius
-                color: theme.surface
-                border.color: Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.7)
-                border.width: 1
-                implicitHeight: rulesCol.implicitHeight + 28
+                implicitHeight: rulesCol.implicitHeight + 30
 
                 ColumnLayout {
                     id: rulesCol
                     anchors.fill: parent
-                    anchors.margins: 16
+                    anchors.margins: 15
                     spacing: 12
 
-                    RowLayout {
+                    GridLayout {
                         Layout.fillWidth: true
-                        spacing: 10
+                        columns: root.narrowForm ? 1 : 2
+                        columnSpacing: 12
+                        rowSpacing: 10
+
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 2
+
                             RowLayout {
                                 spacing: 8
                                 Label {
-                                    text: "Application-Specific Overrides"
+                                    text: "Application Overrides"
                                     font.pixelSize: theme.textSize + 2
                                     font.weight: Font.DemiBold
                                     color: theme.foreground
@@ -133,9 +157,9 @@ Item {
                                 Rectangle {
                                     visible: backend.appRules.length > 0
                                     radius: 9
-                                    color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.18)
+                                    color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.16)
                                     implicitWidth: countLbl.implicitWidth + 12
-                                    implicitHeight: 18
+                                    implicitHeight: 19
                                     Label {
                                         id: countLbl
                                         anchors.centerIn: parent
@@ -147,16 +171,19 @@ Item {
                                 }
                             }
                             Label {
-                                text: "Automatically remap or disable an edge whenever a matching Hyprland window class is focused."
+                                text: "Remap or disable an edge whenever a matching Hyprland window class is focused."
                                 font.pixelSize: theme.textSize - 1
                                 color: theme.muted
                                 wrapMode: Text.Wrap
                                 Layout.fillWidth: true
                             }
                         }
+
                         OmarchyButton {
                             variant: "primary"
-                            text: "+ New Override"
+                            iconName: "plus"
+                            text: "New Override"
+                            Layout.alignment: root.narrowForm ? Qt.AlignLeft : Qt.AlignRight | Qt.AlignVCenter
                             onClicked: root.requestAddAppRule()
                         }
                     }
@@ -167,7 +194,7 @@ Item {
                         Layout.fillWidth: true
                         radius: Math.min(8, theme.radius)
                         color: theme.darkBackground
-                        border.color: Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.45)
+                        border.color: root.hairline
                         border.width: 1
                         implicitHeight: emptyCol.implicitHeight + 24
 
@@ -178,7 +205,7 @@ Item {
                             spacing: 10
 
                             Label {
-                                text: "No app overrides yet — add one from a quick template or create a custom rule:"
+                                text: "No app overrides yet. Start from a template or create a custom rule:"
                                 font.pixelSize: theme.textSize - 1
                                 color: theme.muted
                                 wrapMode: Text.Wrap
@@ -190,30 +217,34 @@ Item {
                                 spacing: 8
 
                                 OmarchyButton {
-                                    text: "+ Chrome: Top → Tabs"
-                                    implicitHeight: 30
+                                    compact: true
+                                    iconName: "plus"
+                                    text: "Chrome: Top → Tabs"
                                     onClicked: backend.applyAppRuleTemplate("chrome_tabs")
                                 }
                                 OmarchyButton {
-                                    text: "+ Firefox: Top → Tabs"
-                                    implicitHeight: 30
+                                    compact: true
+                                    iconName: "plus"
+                                    text: "Firefox: Top → Tabs"
                                     onClicked: backend.applyAppRuleTemplate("firefox_tabs")
                                 }
                                 OmarchyButton {
-                                    text: "+ Spotify: Top → Media"
-                                    implicitHeight: 30
+                                    compact: true
+                                    iconName: "plus"
+                                    text: "Spotify: Top → Media"
                                     onClicked: backend.applyAppRuleTemplate("spotify_media")
                                 }
                                 OmarchyButton {
-                                    text: "+ Chrome: Bottom → History"
-                                    implicitHeight: 30
+                                    compact: true
+                                    iconName: "plus"
+                                    text: "Chrome: Bottom → History"
                                     onClicked: backend.applyAppRuleTemplate("browser_history")
                                 }
                             }
                         }
                     }
 
-                    // Structured Rule Cards
+                    // Structured Rule Cards (stacked cleanly so actions never crush pills)
                     Repeater {
                         model: backend.appRules
 
@@ -227,42 +258,38 @@ Item {
                             Layout.fillWidth: true
                             radius: Math.min(8, theme.radius)
                             color: theme.darkBackground
-                            border.color: Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.55)
+                            border.color: root.hairline
                             border.width: 1
-                            implicitHeight: ruleCardRow.implicitHeight + 20
+                            implicitHeight: ruleCardCol.implicitHeight + 22
 
-                            RowLayout {
-                                id: ruleCardRow
+                            ColumnLayout {
+                                id: ruleCardCol
                                 anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 10
-                                anchors.topMargin: 10
-                                anchors.bottomMargin: 10
-                                spacing: 12
+                                anchors.margins: 11
+                                spacing: 8
 
-                                // Edge Pill Badge
-                                Rectangle {
-                                    Layout.preferredWidth: 62
-                                    Layout.preferredHeight: 26
-                                    radius: Math.min(6, theme.radius)
-                                    color: Qt.rgba(ruleDelegate.edgeColor.r, ruleDelegate.edgeColor.g, ruleDelegate.edgeColor.b, 0.16)
-                                    border.color: Qt.rgba(ruleDelegate.edgeColor.r, ruleDelegate.edgeColor.g, ruleDelegate.edgeColor.b, 0.65)
-                                    border.width: 1
-
-                                    Label {
-                                        anchors.centerIn: parent
-                                        text: ruleDelegate.modelData.edge.toUpperCase()
-                                        font.pixelSize: 10
-                                        font.bold: true
-                                        font.letterSpacing: 0.5
-                                        color: ruleDelegate.edgeColor
-                                    }
-                                }
-
-                                // Class + Structured Action Pills
-                                ColumnLayout {
+                                // Top Row: Edge Badge + Window Class + Edit/Remove
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    spacing: 5
+                                    spacing: 8
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 58
+                                        Layout.preferredHeight: 24
+                                        radius: Math.min(6, theme.radius)
+                                        color: Qt.rgba(ruleDelegate.edgeColor.r, ruleDelegate.edgeColor.g, ruleDelegate.edgeColor.b, 0.16)
+                                        border.color: Qt.rgba(ruleDelegate.edgeColor.r, ruleDelegate.edgeColor.g, ruleDelegate.edgeColor.b, 0.60)
+                                        border.width: 1
+
+                                        Label {
+                                            anchors.centerIn: parent
+                                            text: ruleDelegate.modelData.edge.toUpperCase()
+                                            font.pixelSize: 10
+                                            font.bold: true
+                                            font.letterSpacing: 0.4
+                                            color: ruleDelegate.edgeColor
+                                        }
+                                    }
 
                                     Label {
                                         text: ruleDelegate.modelData.matchClass
@@ -274,75 +301,76 @@ Item {
                                         Layout.fillWidth: true
                                     }
 
-                                    Flow {
-                                        Layout.fillWidth: true
-                                        spacing: 6
+                                    OmarchyButton {
+                                        compact: true
+                                        variant: "secondary"
+                                        iconOnly: root.ultraNarrow
+                                        iconName: "edit"
+                                        text: "Edit"
+                                        tooltipText: "Edit override"
+                                        onClicked: root.requestEditAppRule(ruleDelegate.index, ruleDelegate.modelData)
+                                    }
 
-                                        Rectangle {
-                                            radius: 4
-                                            color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.06)
-                                            implicitWidth: incPill.implicitWidth + 12
-                                            implicitHeight: 22
-                                            Label {
-                                                id: incPill
-                                                anchors.centerIn: parent
-                                                text: (ruleDelegate.vert ? "↑ " : "→ ") +
-                                                      backend.actionDisplayName(ruleDelegate.modelData.actionIncrease)
-                                                font.pixelSize: theme.textSize - 2
-                                                color: theme.foreground
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            radius: 4
-                                            color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.06)
-                                            implicitWidth: decPill.implicitWidth + 12
-                                            implicitHeight: 22
-                                            Label {
-                                                id: decPill
-                                                anchors.centerIn: parent
-                                                text: (ruleDelegate.vert ? "↓ " : "← ") +
-                                                      backend.actionDisplayName(ruleDelegate.modelData.actionDecrease)
-                                                font.pixelSize: theme.textSize - 2
-                                                color: theme.foreground
-                                            }
-                                        }
-
-                                        Rectangle {
-                                            visible: ruleDelegate.modelData.actionTap !== "" &&
-                                                     ruleDelegate.modelData.actionTap !== "none"
-                                            radius: 4
-                                            color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14)
-                                            implicitWidth: tapPill.implicitWidth + 12
-                                            implicitHeight: 22
-                                            Label {
-                                                id: tapPill
-                                                anchors.centerIn: parent
-                                                text: "Tap: " + backend.actionDisplayName(ruleDelegate.modelData.actionTap)
-                                                font.pixelSize: theme.textSize - 2
-                                                color: theme.accent
-                                            }
-                                        }
+                                    OmarchyButton {
+                                        compact: true
+                                        variant: "danger"
+                                        iconOnly: root.ultraNarrow
+                                        iconName: "close"
+                                        text: "Remove"
+                                        tooltipText: "Remove override"
+                                        onClicked: backend.removeAppRule(ruleDelegate.index)
                                     }
                                 }
 
-                                // Edit & Remove Actions
-                                RowLayout {
+                                // Bottom Row: Action Mapping Pills
+                                Flow {
+                                    Layout.fillWidth: true
                                     spacing: 6
-                                    OmarchyButton {
-                                        text: "Edit"
-                                        implicitHeight: 30
-                                        leftPadding: 10
-                                        rightPadding: 10
-                                        onClicked: root.requestEditAppRule(ruleDelegate.index, ruleDelegate.modelData)
+
+                                    Rectangle {
+                                        radius: 4
+                                        color: theme.light ? Qt.rgba(0, 0, 0, 0.055) : Qt.rgba(1, 1, 1, 0.06)
+                                        implicitWidth: incPill.implicitWidth + 12
+                                        implicitHeight: 22
+                                        Label {
+                                            id: incPill
+                                            anchors.centerIn: parent
+                                            text: (ruleDelegate.vert ? "↑ " : "→ ") +
+                                                  backend.actionDisplayName(ruleDelegate.modelData.actionIncrease)
+                                            font.pixelSize: theme.textSize - 2
+                                            color: theme.foreground
+                                        }
                                     }
-                                    OmarchyButton {
-                                        variant: "danger"
-                                        text: "Remove"
-                                        implicitHeight: 30
-                                        leftPadding: 10
-                                        rightPadding: 10
-                                        onClicked: backend.removeAppRule(ruleDelegate.index)
+
+                                    Rectangle {
+                                        radius: 4
+                                        color: theme.light ? Qt.rgba(0, 0, 0, 0.055) : Qt.rgba(1, 1, 1, 0.06)
+                                        implicitWidth: decPill.implicitWidth + 12
+                                        implicitHeight: 22
+                                        Label {
+                                            id: decPill
+                                            anchors.centerIn: parent
+                                            text: (ruleDelegate.vert ? "↓ " : "← ") +
+                                                  backend.actionDisplayName(ruleDelegate.modelData.actionDecrease)
+                                            font.pixelSize: theme.textSize - 2
+                                            color: theme.foreground
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        visible: ruleDelegate.modelData.actionTap !== "" &&
+                                                 ruleDelegate.modelData.actionTap !== "none"
+                                        radius: 4
+                                        color: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.14)
+                                        implicitWidth: tapPill.implicitWidth + 12
+                                        implicitHeight: 22
+                                        Label {
+                                            id: tapPill
+                                            anchors.centerIn: parent
+                                            text: "Tap: " + backend.actionDisplayName(ruleDelegate.modelData.actionTap)
+                                            font.pixelSize: theme.textSize - 2
+                                            color: theme.accent
+                                        }
                                     }
                                 }
                             }
@@ -352,19 +380,15 @@ Item {
             }
 
             // Hardware, Config & Reset Card
-            Rectangle {
+            OmarchySectionCard {
                 Layout.fillWidth: true
-                radius: theme.radius
-                color: theme.surface
-                border.color: Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.7)
-                border.width: 1
-                implicitHeight: sysCol.implicitHeight + 28
+                implicitHeight: sysCol.implicitHeight + 30
 
                 ColumnLayout {
                     id: sysCol
                     anchors.fill: parent
-                    anchors.margins: 16
-                    spacing: 10
+                    anchors.margins: 15
+                    spacing: 12
 
                     Label {
                         text: "Hardware, Config & Reset"
@@ -375,76 +399,109 @@ Item {
 
                     GridLayout {
                         Layout.fillWidth: true
-                        columns: 2
-                        columnSpacing: 18
-                        rowSpacing: 8
+                        columns: root.narrowForm ? 1 : 2
+                        columnSpacing: 12
+                        rowSpacing: 10
 
-                        Label { text: "Touchpad device"; color: theme.muted; font.pixelSize: theme.textSize }
-                        ComboBox {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            model: backend.detectedDevices
-                            currentIndex: Math.max(0, backend.detectedDevices.indexOf(backend.selectedDevice))
-                            onActivated: backend.selectedDevice = currentText
+                            spacing: 4
+                            Label { text: "Touchpad device"; color: theme.muted; font.pixelSize: theme.textSize - 1 }
+                            OmarchyComboBox {
+                                Layout.fillWidth: true
+                                model: backend.detectedDevices
+                                currentIndex: Math.max(0, backend.detectedDevices.indexOf(backend.selectedDevice))
+                                onActivated: backend.selectedDevice = currentText
+                            }
                         }
 
-                        Label { text: "Log verbosity"; color: theme.muted; font.pixelSize: theme.textSize }
-                        ComboBox {
+                        ColumnLayout {
                             Layout.fillWidth: true
-                            model: ["error", "warn", "info", "debug", "trace"]
-                            currentIndex: Math.max(0, model.indexOf(backend.logLevel))
-                            onActivated: backend.logLevel = currentText
+                            spacing: 4
+                            Label { text: "Log verbosity"; color: theme.muted; font.pixelSize: theme.textSize - 1 }
+                            OmarchyComboBox {
+                                Layout.fillWidth: true
+                                model: ["error", "warn", "info", "debug", "trace"]
+                                currentIndex: Math.max(0, model.indexOf(backend.logLevel))
+                                onActivated: backend.logLevel = currentText
+                            }
                         }
+                    }
 
-                        Label { text: "Media skip cooldown (" + backend.mediaCooldownMs + " ms)"; color: theme.muted; font.pixelSize: theme.textSize }
-                        Slider {
-                            Layout.fillWidth: true
-                            from: 150; to: 1000; stepSize: 50
-                            value: backend.mediaCooldownMs
-                            onMoved: backend.mediaCooldownMs = Math.round(value)
-                        }
+                    OmarchySliderRow {
+                        label: "Media skip cooldown"
+                        valueText: backend.mediaCooldownMs + " ms"
+                        from: 150
+                        to: 1000
+                        stepSize: 50
+                        value: backend.mediaCooldownMs
+                        onMoved: function(v) { backend.mediaCooldownMs = Math.round(v) }
+                    }
 
-                        CheckBox {
-                            text: "Persistent dry-run mode (recognize gestures without executing actions)"
-                            Layout.columnSpan: 2
-                            checked: backend.dryRun
-                            onToggled: backend.dryRun = checked
-                        }
+                    OmarchyCheckBox {
+                        Layout.fillWidth: true
+                        text: "Persistent dry-run mode (recognize gestures without executing actions)"
+                        checked: backend.dryRun
+                        onToggled: backend.dryRun = checked
                     }
 
                     Rectangle {
                         Layout.fillWidth: true
                         Layout.preferredHeight: 1
-                        color: Qt.rgba(theme.border.r, theme.border.g, theme.border.b, 0.5)
+                        color: root.hairline
                     }
 
-                    RowLayout {
+                    ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 10
 
-                        Label {
-                            text: backend.configPath
-                            font.pixelSize: theme.textSize - 1
-                            font.family: "monospace"
-                            color: theme.muted
-                            elide: Text.ElideMiddle
+                        Rectangle {
                             Layout.fillWidth: true
+                            radius: Math.min(6, theme.radius)
+                            color: theme.darkBackground
+                            border.color: root.hairline
+                            border.width: 1
+                            implicitHeight: 30
+
+                            Label {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                verticalAlignment: Text.AlignVCenter
+                                text: backend.configPath
+                                font.pixelSize: theme.textSize - 1
+                                font.family: "monospace"
+                                color: theme.muted
+                                elide: Text.ElideMiddle
+                            }
                         }
 
-                        OmarchyButton {
-                            text: "Open Folder"
-                            onClicked: backend.openConfigFolder()
-                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8
 
-                        OmarchyButton {
-                            visible: backend.canUndoReset
-                            text: "Undo Reset"
-                            onClicked: backend.undoLastReset()
-                        }
+                            OmarchyButton {
+                                compact: true
+                                iconName: "folder"
+                                text: "Open Folder"
+                                onClicked: backend.openConfigFolder()
+                            }
 
-                        OmarchyButton {
-                            variant: "danger"
-                            text: "Factory Reset…"
-                            onClicked: root.requestFactoryReset()
+                            OmarchyButton {
+                                visible: backend.canUndoReset
+                                compact: true
+                                iconName: "undo"
+                                text: "Undo Reset"
+                                onClicked: backend.undoLastReset()
+                            }
+
+                            OmarchyButton {
+                                compact: true
+                                variant: "danger"
+                                iconName: "reset"
+                                text: "Factory Reset…"
+                                onClicked: root.requestFactoryReset()
+                            }
                         }
                     }
                 }

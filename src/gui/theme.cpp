@@ -171,6 +171,7 @@ void OmarchyTheme::reload() {
     QColor lighter_bg;
     QColor dark_bg;
     QColor darker_bg;
+    QColor muted_col;
     QColor selection_col;
     QColor green_col;
     QColor yellow_col;
@@ -204,7 +205,7 @@ void OmarchyTheme::reload() {
             else if (key == QStringLiteral("darker_background")) darker_bg = c;
             else if (key == QStringLiteral("lighter_background")) lighter_bg = c;
             else if (key == QStringLiteral("foreground")) foreground_ = c;
-            else if (key == QStringLiteral("muted") || key == QStringLiteral("dark_foreground")) muted_ = c;
+            else if (key == QStringLiteral("muted") || key == QStringLiteral("dark_foreground")) muted_col = c;
             else if (key == QStringLiteral("accent")) accent_ = c;
             else if (key == QStringLiteral("selection")) selection_col = c;
             else if (key == QStringLiteral("green")) green_col = c;
@@ -223,25 +224,47 @@ void OmarchyTheme::reload() {
         light_ = relative_luminance(background_) > 0.45;
     }
 
-    dark_background_ = dark_bg.isValid() ? dark_bg : (light_ ? background_.darker(104) : background_.darker(115));
-    darker_background_ = darker_bg.isValid() ? darker_bg : (light_ ? background_.darker(107) : background_.darker(135));
+    dark_background_ = dark_bg.isValid() ? dark_bg : (light_ ? background_.darker(106) : background_.darker(115));
+    darker_background_ = darker_bg.isValid() ? darker_bg : (light_ ? background_.darker(110) : background_.darker(135));
 
     if (lighter_bg.isValid()) {
-        surface_ = light_ ? background_.darker(103) : lighter_bg;
-        surface_elevated_ = light_ ? background_.lighter(102) : lighter_bg.lighter(115);
+        surface_ = light_ ? background_.lighter(103) : lighter_bg;
+        surface_elevated_ = light_ ? QColor("#ffffff") : lighter_bg.lighter(115);
     } else {
-        surface_ = light_ ? background_.darker(103) : background_.lighter(118);
-        surface_elevated_ = light_ ? background_.lighter(102) : background_.lighter(132);
+        surface_ = light_ ? QColor("#ffffff") : background_.lighter(118);
+        surface_elevated_ = light_ ? QColor("#ffffff") : background_.lighter(132);
+    }
+
+    if (muted_col.isValid()) {
+        muted_ = muted_col;
+    } else if (light_) {
+        // Blend foreground toward background while keeping strong AA legibility on light surfaces.
+        muted_ = QColor::fromRgbF(
+            foreground_.redF() * 0.72f + background_.redF() * 0.28f,
+            foreground_.greenF() * 0.72f + background_.greenF() * 0.28f,
+            foreground_.blueF() * 0.72f + background_.blueF() * 0.28f);
     }
 
     selection_ = selection_col.isValid() ? selection_col : (light_ ? background_.darker(116) : background_.lighter(145));
     border_ = selection_;
 
-    if (green_col.isValid() && green_col != accent_) success_ = green_col;
-    if (yellow_col.isValid()) warning_ = yellow_col;
-    if (red_col.isValid()) danger_ = red_col;
-    if (cyan_col.isValid()) cyan_ = cyan_col;
-    if (blue_col.isValid()) blue_ = blue_col;
+    auto ensure_readable = [this](QColor c) {
+        if (light_ && relative_luminance(c) > 0.34) {
+            return c.darker(155);
+        }
+        return c;
+    };
+
+    if (green_col.isValid() && green_col != accent_) success_ = ensure_readable(green_col);
+    else if (light_) success_ = QColor("#1f883d");
+    if (yellow_col.isValid()) warning_ = ensure_readable(yellow_col);
+    else if (light_) warning_ = QColor("#b05f00");
+    if (red_col.isValid()) danger_ = ensure_readable(red_col);
+    else if (light_) danger_ = QColor("#cf222e");
+    if (cyan_col.isValid()) cyan_ = ensure_readable(cyan_col);
+    else if (light_) cyan_ = QColor("#0969da");
+    if (blue_col.isValid()) blue_ = ensure_readable(blue_col);
+    else if (light_) blue_ = QColor("#2563eb");
 
     accent_foreground_ = relative_luminance(accent_) > 0.35 ? QColor("#111111") : QColor("#ffffff");
 

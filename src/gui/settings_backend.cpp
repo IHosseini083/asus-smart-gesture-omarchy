@@ -13,18 +13,111 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QTime>
 #include <QUrl>
 #include <QVariantMap>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace asg {
 
 namespace {
 constexpr const char* kWizardEdges[3] = {"left", "right", "top"};
+constexpr qsizetype kMaxIpcBufferBytes = 64 * 1024;
+constexpr qsizetype kMaxReleasePayloadBytes = 256 * 1024;
+
+QString sanitize_single_line(const QString& input) {
+    QString out = input.trimmed();
+    out.remove(QChar('\r'));
+    out.remove(QChar('\n'));
+    out.remove(QChar('\0'));
+    return out;
+}
+
+struct ParsedSemver {
+    std::array<int, 3> nums{0, 0, 0};
+    bool prerelease = false;
+    bool valid = false;
+};
+
+ParsedSemver parse_semver(const QString& raw) {
+    ParsedSemver out;
+    QString s = raw.trimmed();
+    if (s.startsWith('v') || s.startsWith('V')) {
+        s.remove(0, 1);
+    }
+    const qsizetype plus_idx = s.indexOf('+');
+    if (plus_idx >= 0) s = s.left(plus_idx);
+    const qsizetype dash_idx = s.indexOf('-');
+    if (dash_idx >= 0) {
+        out.prerelease = true;
+        s = s.left(dash_idx);
+    }
+    const QStringList parts = s.split('.');
+    if (parts.isEmpty() || parts.size() > 3) return out;
+    for (qsizetype i = 0; i < parts.size(); ++i) {
+        bool ok = false;
+        const int v = parts[i].toInt(&ok);
+        if (!ok || v < 0) return out;
+        out.nums[static_cast<size_t>(i)] = v;
+    }
+    out.valid = true;
+    return out;
+}
+
+bool is_trusted_release_url(const QString& raw_url) {
+    const QUrl url(raw_url.trimmed());
+    if (!url.isValid() || url.scheme() != QStringLiteral("https")) return false;
+    if (url.host().compare(QStringLiteral("github.com"), Qt::CaseInsensitive) != 0) return false;
+    return url.path().startsWith(QStringLiteral("/IHosseini083/asus-smart-gesture-omarchy/"));
+}
+}  // namespace
+
+bool is_newer_version(const QString& latest, const QString& current) {
+    const ParsedSemver a = parse_semver(latest);
+    const ParsedSemver b = parse_semver(current);
+    if (!a.valid || !b.valid) return false;
+    if (a.nums != b.nums) return a.nums > b.nums;
+    // Stable release is newer than a pre-release of the same version number
+    return !a.prerelease && b.prerelease;
+}
+
+UpdateCheckResult parse_github_release_json(const QByteArray& payload, const QString& current_version) {
+    UpdateCheckResult res;
+    if (payload.isEmpty() || payload.size() > kMaxReleasePayloadBytes) {
+        res.error = QStringLiteral("Unexpected response size from GitHub Releases API");
+        return res;
+    }
+
+    QJsonParseError err{};
+    const QJsonDocument doc = QJsonDocument::fromJson(payload, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+        res.error = QStringLiteral("Could not parse GitHub release metadata");
+        return res;
+    }
+
+    const QJsonObject obj = doc.object();
+    const QString tag = sanitize_single_line(obj.value(QStringLiteral("tag_name")).toString());
+    if (tag.isEmpty()) {
+        res.error = QStringLiteral("Latest GitHub release is missing a version tag");
+        return res;
+    }
+
+    const QString raw_url = obj.value(QStringLiteral("html_url")).toString().trimmed();
+    const QString fallback_url = QString::fromUtf8(kReleasesUrl.data(), static_cast<qsizetype>(kReleasesUrl.size()));
+
+    res.valid = true;
+    res.latest_version = tag.startsWith('v') || tag.startsWith('V') ? tag.mid(1) : tag;
+    res.release_url = is_trusted_release_url(raw_url) ? raw_url : fallback_url;
+    res.update_available = is_newer_version(res.latest_version, current_version);
+    return res;
 }
 
 SettingsBackend::SettingsBackend(const std::filesystem::path& config_path,
@@ -54,6 +147,11 @@ SettingsBackend::SettingsBackend(const std::filesystem::path& config_path,
         });
         connect(socket_, &QLocalSocket::readyRead, this, [this]() {
             socket_buffer_.append(socket_->readAll());
+            if (socket_buffer_.size() > kMaxIpcBufferBytes) {
+                socket_buffer_.clear();
+                socket_->abort();
+                return;
+            }
             qsizetype idx = -1;
             while ((idx = socket_buffer_.indexOf('\n')) >= 0) {
                 const QByteArray line = socket_buffer_.left(idx).trimmed();
@@ -63,9 +161,16 @@ SettingsBackend::SettingsBackend(const std::filesystem::path& config_path,
         });
         connect(socket_, &QLocalSocket::disconnected, this, [this]() {
             daemon_running_ = false;
+            test_sandbox_active_ = false;
             live_fingers_ = 0;
             live_state_ = QStringLiteral("idle");
             live_trail_.clear();
+            if (!calibrating_edge_.isEmpty()) {
+                wizard_active_ = false;
+                wizard_step_ = 0;
+                calibrating_edge_.clear();
+                emit calibrationChanged();
+            }
             emit telemetryChanged();
             emit diagnosticsChanged();
         });
@@ -92,6 +197,10 @@ SettingsBackend::~SettingsBackend() {
 
 QString SettingsBackend::appVersion() const {
     return QString::fromUtf8(kAppVersion.data(), static_cast<qsizetype>(kAppVersion.size()));
+}
+
+QString SettingsBackend::repoUrl() const {
+    return QString::fromUtf8(kRepoUrl.data(), static_cast<qsizetype>(kRepoUrl.size()));
 }
 
 QString SettingsBackend::configPath() const {
@@ -185,7 +294,7 @@ void SettingsBackend::saveNow() {
     std::string err;
     if (save_config_atomic(cfg_, config_path_, &err)) {
         config_existed_ = true;
-        set_status_banner(QStringLiteral("Saved — applied live"));
+        set_status_banner(QStringLiteral("Saved and applied live"));
     } else {
         set_status_banner(QStringLiteral("Save error: %1").arg(QString::fromStdString(err)));
     }
@@ -232,6 +341,7 @@ void SettingsBackend::handle_ipc_line(const QByteArray& line) {
     if (obj.contains(QStringLiteral("running"))) {
         daemon_running_ = obj.value(QStringLiteral("running")).toBool();
         daemon_paused_ = obj.value(QStringLiteral("paused")).toBool();
+        cfg_.general.paused = daemon_paused_;
         active_device_name_ = obj.value(QStringLiteral("device_name")).toString();
         const double w = obj.value(QStringLiteral("width_mm")).toDouble(0.0);
         const double h = obj.value(QStringLiteral("height_mm")).toDouble(0.0);
@@ -394,17 +504,21 @@ void SettingsBackend::undoLastReset() {
 
 void SettingsBackend::addAppRule(const QString& matchClass, const QString& edge,
                                  const QString& inc, const QString& dec, const QString& tap) {
-    const QString trimmed = matchClass.trimmed();
+    const QString trimmed = sanitize_single_line(matchClass);
     if (trimmed.isEmpty()) return;
     const auto parsed = parse_edge(edge.toStdString());
     if (!parsed.has_value() || *parsed == Edge::None) return;
 
+    const QString clean_inc = sanitize_single_line(inc);
+    const QString clean_dec = sanitize_single_line(dec);
+    const QString clean_tap = sanitize_single_line(tap);
+
     AppRule rule;
     rule.match_class = trimmed.toStdString();
     rule.edge = *parsed;
-    rule.action_increase = inc.trimmed().isEmpty() ? "none" : inc.trimmed().toStdString();
-    rule.action_decrease = dec.trimmed().isEmpty() ? "none" : dec.trimmed().toStdString();
-    rule.action_tap = tap.trimmed().isEmpty() ? "none" : tap.trimmed().toStdString();
+    rule.action_increase = clean_inc.isEmpty() ? "none" : clean_inc.toStdString();
+    rule.action_decrease = clean_dec.isEmpty() ? "none" : clean_dec.toStdString();
+    rule.action_tap = clean_tap.isEmpty() ? "none" : clean_tap.toStdString();
     cfg_.app_rules.push_back(std::move(rule));
     schedule_save();
     set_status_banner(QStringLiteral("Added override for %1 (%2 edge)").arg(trimmed, edge));
@@ -413,17 +527,21 @@ void SettingsBackend::addAppRule(const QString& matchClass, const QString& edge,
 void SettingsBackend::updateAppRule(int index, const QString& matchClass, const QString& edge,
                                     const QString& inc, const QString& dec, const QString& tap) {
     if (index < 0 || static_cast<size_t>(index) >= cfg_.app_rules.size()) return;
-    const QString trimmed = matchClass.trimmed();
+    const QString trimmed = sanitize_single_line(matchClass);
     if (trimmed.isEmpty()) return;
     const auto parsed = parse_edge(edge.toStdString());
     if (!parsed.has_value() || *parsed == Edge::None) return;
 
+    const QString clean_inc = sanitize_single_line(inc);
+    const QString clean_dec = sanitize_single_line(dec);
+    const QString clean_tap = sanitize_single_line(tap);
+
     AppRule& rule = cfg_.app_rules[static_cast<size_t>(index)];
     rule.match_class = trimmed.toStdString();
     rule.edge = *parsed;
-    rule.action_increase = inc.trimmed().isEmpty() ? "none" : inc.trimmed().toStdString();
-    rule.action_decrease = dec.trimmed().isEmpty() ? "none" : dec.trimmed().toStdString();
-    rule.action_tap = tap.trimmed().isEmpty() ? "none" : tap.trimmed().toStdString();
+    rule.action_increase = clean_inc.isEmpty() ? "none" : clean_inc.toStdString();
+    rule.action_decrease = clean_dec.isEmpty() ? "none" : clean_dec.toStdString();
+    rule.action_tap = clean_tap.isEmpty() ? "none" : clean_tap.toStdString();
     schedule_save();
     set_status_banner(QStringLiteral("Updated override for %1").arg(trimmed));
 }
@@ -471,6 +589,12 @@ void SettingsBackend::refreshOpenWindows() {
 
 void SettingsBackend::run_systemctl_async(const QStringList& args, const QString& ok_msg) {
     auto* proc = new QProcess(this);
+    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError err) {
+        if (err == QProcess::FailedToStart) {
+            set_status_banner(QStringLiteral("Could not launch systemctl"));
+            proc->deleteLater();
+        }
+    });
     connect(proc, &QProcess::finished, this, [this, proc, ok_msg](int code, QProcess::ExitStatus) {
         if (code == 0) {
             set_status_banner(ok_msg);
@@ -504,10 +628,25 @@ void SettingsBackend::stopService() {
 }
 
 void SettingsBackend::togglePause() {
+    const QByteArray payload = daemon_paused_
+                                   ? QByteArrayLiteral("{\"cmd\":\"resume\"}\n")
+                                   : QByteArrayLiteral("{\"cmd\":\"pause\"}\n");
+    if (socket_ && socket_->state() == QLocalSocket::ConnectedState) {
+        if (socket_->write(payload) > 0) {
+            socket_->flush();
+            daemon_paused_ = !daemon_paused_;
+            cfg_.general.paused = daemon_paused_;
+            emit telemetryChanged();
+            set_status_banner(daemon_paused_ ? QStringLiteral("Gestures paused") : QStringLiteral("Gestures active"));
+            return;
+        }
+    }
+
     const std::string cmd = daemon_paused_ ? R"({"cmd":"resume"})" : R"({"cmd":"pause"})";
     std::string resp, err;
     if (send_daemon_ipc_command(cmd, &resp, &err)) {
         daemon_paused_ = !daemon_paused_;
+        cfg_.general.paused = daemon_paused_;
         emit telemetryChanged();
         set_status_banner(daemon_paused_ ? QStringLiteral("Gestures paused") : QStringLiteral("Gestures active"));
     } else {
@@ -563,7 +702,7 @@ void SettingsBackend::advanceWizardStep(bool applyCurrent) {
         calibrating_edge_.clear();
         setTestSandboxActive(false);
         emit calibrationChanged();
-        set_status_banner(QStringLiteral("Guided calibration complete — all edge zones saved"));
+        set_status_banner(QStringLiteral("Guided calibration complete; all edge zones saved"));
         return;
     }
 
@@ -586,6 +725,8 @@ void SettingsBackend::finishCalibration(bool apply) {
                               .arg(calibrating_edge_)
                               .arg(qRound(calibration_suggested_width_ * 100.0))
                               .arg(calibrationSuggestedMm(), 0, 'f', 1));
+    } else if (!calibrating_edge_.isEmpty()) {
+        set_status_banner(QStringLiteral("Calibration cancelled"));
     }
     wizard_active_ = false;
     wizard_step_ = 0;
@@ -623,7 +764,103 @@ void SettingsBackend::copyDiagnosticsToClipboard() {
 
 void SettingsBackend::openConfigFolder() {
     const auto dir = config_path_.parent_path();
+    std::error_code ec;
+    if (!dir.empty()) {
+        std::filesystem::create_directories(dir, ec);
+    }
     QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(dir.string())));
+}
+
+void SettingsBackend::openGitHubRepo() {
+    QDesktopServices::openUrl(QUrl(repoUrl()));
+}
+
+void SettingsBackend::openLatestRelease() {
+    const QString target = is_trusted_release_url(latest_release_url_)
+                               ? latest_release_url_
+                               : QString::fromUtf8(kReleasesUrl.data(), static_cast<qsizetype>(kReleasesUrl.size()));
+    QDesktopServices::openUrl(QUrl(target));
+}
+
+void SettingsBackend::checkForUpdates() {
+    if (active_update_reply_) return;
+
+    if (!net_) {
+        net_ = new QNetworkAccessManager(this);
+    }
+
+    update_state_ = QStringLiteral("checking");
+    update_message_ = QStringLiteral("Checking GitHub Releases...");
+    emit updateChanged();
+
+    const QUrl url(QString::fromUtf8(kLatestReleaseApiUrl.data(), static_cast<qsizetype>(kLatestReleaseApiUrl.size())));
+    QNetworkRequest req(url);
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    req.setTransferTimeout(8000);
+    req.setRawHeader("Accept", "application/vnd.github+json");
+    req.setRawHeader("User-Agent", ("asus-smart-gesture/" + std::string(kAppVersion)).c_str());
+
+    QNetworkReply* reply = net_->get(req);
+    active_update_reply_ = reply;
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        if (active_update_reply_ == reply) {
+            active_update_reply_ = nullptr;
+        }
+
+        const int http_status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray body = reply->read(kMaxReleasePayloadBytes + 1);
+        const auto net_err = reply->error();
+        const QString err_text = reply->errorString();
+        reply->deleteLater();
+
+        if (http_status == 404) {
+            update_state_ = QStringLiteral("up_to_date");
+            update_message_ = QStringLiteral("No published GitHub releases yet (running v%1)").arg(appVersion());
+            latest_version_.clear();
+            latest_release_url_ = QString::fromUtf8(kReleasesUrl.data(), static_cast<qsizetype>(kReleasesUrl.size()));
+            emit updateChanged();
+            set_status_banner(update_message_);
+            return;
+        }
+
+        if (http_status == 403 || http_status == 429) {
+            update_state_ = QStringLiteral("error");
+            update_message_ = QStringLiteral("GitHub API rate limit reached; try again later");
+            emit updateChanged();
+            set_status_banner(update_message_);
+            return;
+        }
+
+        if (net_err != QNetworkReply::NoError) {
+            update_state_ = QStringLiteral("error");
+            update_message_ = QStringLiteral("Update check failed: %1").arg(err_text);
+            emit updateChanged();
+            set_status_banner(QStringLiteral("Could not reach GitHub for update check"));
+            return;
+        }
+
+        const UpdateCheckResult parsed = parse_github_release_json(body, appVersion());
+        if (!parsed.valid) {
+            update_state_ = QStringLiteral("error");
+            update_message_ = parsed.error;
+            emit updateChanged();
+            set_status_banner(update_message_);
+            return;
+        }
+
+        latest_version_ = parsed.latest_version;
+        latest_release_url_ = parsed.release_url;
+        if (parsed.update_available) {
+            update_state_ = QStringLiteral("available");
+            update_message_ = QStringLiteral("Update available: v%1 (installed v%2)").arg(latest_version_, appVersion());
+        } else {
+            update_state_ = QStringLiteral("up_to_date");
+            update_message_ = QStringLiteral("You are up to date (v%1)").arg(appVersion());
+        }
+        emit updateChanged();
+        set_status_banner(update_message_);
+    });
 }
 
 QString SettingsBackend::diagnosticsPlainText() const {

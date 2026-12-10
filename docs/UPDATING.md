@@ -4,6 +4,8 @@ This guide explains how to safely update **ASUS Smart Gesture** to the latest ve
 
 ## Check Your Current Version
 
+From the settings app, press `Ctrl+U` or click **Updates** in the sidebar / **Diagnostics → About & Updates** to check GitHub Releases directly. You can also check from the terminal:
+
 ```bash
 asus-smart-gesture version
 asus-smart-gesture status

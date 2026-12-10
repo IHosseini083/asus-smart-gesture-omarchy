@@ -32,6 +32,9 @@ int main(int argc, char* argv[]) {
 
     QCommandLineOption tray_opt(QStringLiteral("tray"), QStringLiteral("Start minimized in the system tray"));
     QCommandLineOption tab_opt(QStringLiteral("tab"), QStringLiteral("Initial tab index (0-3)"), QStringLiteral("index"), QStringLiteral("0"));
+    QCommandLineOption width_opt(QStringLiteral("width"), QStringLiteral("Initial window width"), QStringLiteral("px"), QStringLiteral("0"));
+    QCommandLineOption height_opt(QStringLiteral("height"), QStringLiteral("Initial window height"), QStringLiteral("px"), QStringLiteral("0"));
+    QCommandLineOption collapsed_opt(QStringLiteral("collapsed"), QStringLiteral("Start with collapsed sidebar rail"));
     QCommandLineOption theme_opt(QStringLiteral("theme-file"), QStringLiteral("Override colors.toml path"), QStringLiteral("path"), QStringLiteral(""));
     QCommandLineOption osd_only_opt(QStringLiteral("osd-only"), QStringLiteral("Show a single Wayland OSD and exit"));
     QCommandLineOption osd_icon_opt(QStringLiteral("osd-icon"), QStringLiteral("OSD icon key"), QStringLiteral("icon"), QStringLiteral("volume-high"));
@@ -40,7 +43,7 @@ int main(int argc, char* argv[]) {
     QCommandLineOption osd_pos_opt(QStringLiteral("osd-position"), QStringLiteral("OSD position"), QStringLiteral("pos"), QStringLiteral("bottom-center"));
     QCommandLineOption osd_scale_opt(QStringLiteral("osd-scale"), QStringLiteral("OSD scale"), QStringLiteral("scale"), QStringLiteral("1.0"));
     QCommandLineOption osd_dur_opt(QStringLiteral("osd-duration"), QStringLiteral("OSD duration ms"), QStringLiteral("ms"), QStringLiteral("1200"));
-    parser.addOptions({tray_opt, tab_opt, theme_opt, osd_only_opt, osd_icon_opt, osd_msg_opt, osd_prog_opt, osd_pos_opt, osd_scale_opt, osd_dur_opt});
+    parser.addOptions({tray_opt, tab_opt, width_opt, height_opt, collapsed_opt, theme_opt, osd_only_opt, osd_icon_opt, osd_msg_opt, osd_prog_opt, osd_pos_opt, osd_scale_opt, osd_dur_opt});
     parser.process(app);
 
     asg::OmarchyTheme theme(parser.value(theme_opt));
@@ -75,6 +78,15 @@ int main(int argc, char* argv[]) {
     if (!main_window) return 1;
     if (parser.isSet(tab_opt)) {
         main_window->setProperty("currentTab", parser.value(tab_opt).toInt());
+    }
+    if (const int w = parser.value(width_opt).toInt(); w > 0) {
+        main_window->setWidth(w);
+    }
+    if (const int h = parser.value(height_opt).toInt(); h > 0) {
+        main_window->setHeight(h);
+    }
+    if (parser.isSet(collapsed_opt)) {
+        main_window->setProperty("sidebarCollapsed", true);
     }
 
     // Optional native Wayland StatusNotifierItem system tray
