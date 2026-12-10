@@ -1,0 +1,56 @@
+# Build directories
+build/
+build-*/
+out/
+dist/
+*.o
+*.a
+*.so
+*.so.*
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+CTestTestfile.cmake
+Testing/
+Makefile
+install_manifest.txt
+
+# Arch Linux packaging artifacts
+pkg/
+src/
+!src/core/
+!src/actions/
+!src/osd/
+!src/daemon/
+!src/cli/
+!src/gui/
+!src/tray/
+!src/CMakeLists.txt
+!src/main.cpp
+!src/gui_main.cpp
+!src/resources.qrc
+*.pkg.tar.*
+*.tar.gz
+*.tar.zst
+packaging/arch/pkg/
+packaging/arch/src/
+packaging/arch/*.pkg.tar.*
+
+# Agent & IDE local artifacts
+.gemini/
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Coverage & test output
+*.gcda
+*.gcno
+*.profraw
+*.profdata
+*.log
