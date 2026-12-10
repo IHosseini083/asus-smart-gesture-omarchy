@@ -37,6 +37,8 @@ struct TouchpadInfo {
 
     AxisRange x_axis;
     AxisRange y_axis;
+    double width_mm = 0.0;
+    double height_mm = 0.0;
     int priority_score = 0;
 };
 

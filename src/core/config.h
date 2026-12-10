@@ -94,6 +94,8 @@ struct Config {
     std::vector<AppRule> app_rules;
 
     static Config defaults();
+    static EdgeConfig default_edge(Edge e);
+    static Config preset(std::string_view name);
     const EdgeConfig& edge(Edge e) const;
     EdgeConfig& edge(Edge e);
 };

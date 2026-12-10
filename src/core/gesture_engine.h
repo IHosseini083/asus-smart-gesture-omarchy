@@ -118,6 +118,7 @@ private:
     double prev_raw_y_ = 0.0;
     double anchor_axis_ = 0.0;
     double max_travel_ = 0.0;
+    int last_step_sign_ = 0;     // +1 or -1 for reversal hysteresis deadband
     int64_t start_time_ms_ = 0;
     int64_t last_discrete_ms_ = 0;
 

@@ -4,14 +4,27 @@
 
 #include <QProcess>
 
+#include <chrono>
+
 namespace asg {
 
 bool omarchy_osd_available() {
-    return command_exists_in_path("omarchy-osd");
+    static const bool available = command_exists_in_path("omarchy-osd");
+    return available;
 }
 
 bool show_omarchy_osd(const OsdEvent& event, const OsdConfig& cfg) {
     if (!omarchy_osd_available()) return false;
+
+    // Coalesce burst OSD spawns (< 35 ms apart) during fast slides to keep latency silky smooth.
+    static auto last_dispatch = std::chrono::steady_clock::time_point{};
+    static std::string last_icon;
+    const auto now = std::chrono::steady_clock::now();
+    if (event.icon == last_icon && (now - last_dispatch) < std::chrono::milliseconds(35)) {
+        return true;
+    }
+    last_dispatch = now;
+    last_icon = event.icon;
 
     QStringList args;
     if (!event.icon.empty()) {

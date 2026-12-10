@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
 
 project(asus-smart-gesture
-    VERSION 0.1.0
+    VERSION 0.2.0
     DESCRIPTION "Native Linux touchpad edge gesture utility for Omarchy and Hyprland"
     LANGUAGES CXX
 )

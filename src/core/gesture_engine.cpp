@@ -66,6 +66,7 @@ void GestureEngine::reset() {
     active_edge_ = Edge::None;
     prev_active_fingers_ = 0;
     max_travel_ = 0.0;
+    last_step_sign_ = 0;
     snapshot_ = TouchSnapshot{};
 }
 
@@ -308,6 +309,7 @@ void GestureEngine::handle_frame(int64_t timestamp_ms, std::vector<GestureEvent>
         active_edge_ = Edge::None;
         prev_active_fingers_ = 0;
         max_travel_ = 0.0;
+        last_step_sign_ = 0;
         snapshot_ = {nx, ny, 0, button_pressed_, Edge::None, state_, timestamp_ms};
         return;
     }
@@ -343,6 +345,7 @@ void GestureEngine::handle_frame(int64_t timestamp_ms, std::vector<GestureEvent>
                 prev_raw_y_ = ny;
                 anchor_axis_ = is_vertical_edge(e) ? ny : nx;
                 max_travel_ = 0.0;
+                last_step_sign_ = 0;
                 start_time_ms_ = timestamp_ms;
             } else {
                 // Touch started in normal center touchpad area -> remain Cancelled until lift so sliding
@@ -417,6 +420,7 @@ void GestureEngine::handle_frame(int64_t timestamp_ms, std::vector<GestureEvent>
                 } else {
                     emit_step(active_edge_, positive, filtered_x_, filtered_y_, timestamp_ms, out);
                     anchor_axis_ = vertical ? filtered_y_ : filtered_x_;
+                    last_step_sign_ = positive ? 1 : -1;
                 }
             } else {
                 state_ = GestureState::Cancelled;
@@ -437,14 +441,21 @@ void GestureEngine::handle_frame(int64_t timestamp_ms, std::vector<GestureEvent>
                 emit_step(active_edge_, positive, filtered_x_, filtered_y_, timestamp_ms, out);
                 last_discrete_ms_ = timestamp_ms;
                 anchor_axis_ = current_axis;
+                last_step_sign_ = positive ? 1 : -1;
             }
         } else {
-            // Continuous gestures (volume / brightness / scroll): emit proportional steps smoothly.
+            // Continuous gestures (volume / brightness / scroll):
+            // Require a small reversal hysteresis (1.35x step_distance) when flipping direction so
+            // natural finger settle never flickers +/-1 tick.
             int emitted = 0;
             constexpr int kMaxStepsPerFrame = 4;
-            while (std::abs(vertical ? (anchor_axis_ - current_axis) : (current_axis - anchor_axis_)) >= ec.step_distance &&
-                   emitted < kMaxStepsPerFrame) {
+            while (emitted < kMaxStepsPerFrame) {
                 const double d = vertical ? (anchor_axis_ - current_axis) : (current_axis - anchor_axis_);
+                const int sign = d >= 0.0 ? 1 : -1;
+                const double required =
+                    (last_step_sign_ != 0 && sign != last_step_sign_) ? (ec.step_distance * 1.35) : ec.step_distance;
+                if (std::abs(d) < required) break;
+
                 const bool pos = d > 0.0;
                 emit_step(active_edge_, pos, filtered_x_, filtered_y_, timestamp_ms, out);
                 if (vertical) {
@@ -452,6 +463,7 @@ void GestureEngine::handle_frame(int64_t timestamp_ms, std::vector<GestureEvent>
                 } else {
                     anchor_axis_ += pos ? ec.step_distance : -ec.step_distance;
                 }
+                last_step_sign_ = sign;
                 ++emitted;
             }
         }

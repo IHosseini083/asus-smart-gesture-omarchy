@@ -64,7 +64,37 @@ private slots:
             QCoreApplication::processEvents();
         }
 
-        // Exercise interactive backend mutation & atomic save
+        // Exercise presets, per-edge reset, factory reset, undo, and app rules
+        backend.applyPreset(QStringLiteral("comfort"));
+        QVERIFY(std::abs(backend.leftZoneWidth() - 0.12) < 1e-4);
+        QVERIFY(backend.canUndoReset());
+
+        backend.setLeftZoneWidth(0.19);
+        backend.resetEdge(QStringLiteral("left"));
+        QVERIFY(std::abs(backend.leftZoneWidth() - 0.09) < 1e-4);
+
+        backend.addAppRule(QStringLiteral("firefox"), QStringLiteral("top"),
+                           QStringLiteral("workspace_next"), QStringLiteral("workspace_prev"),
+                           QStringLiteral("none"));
+        QCOMPARE(backend.appRules().size(), 1);
+        backend.removeAppRule(0);
+        QCOMPARE(backend.appRules().size(), 0);
+
+        backend.setVolumeStep(7);
+        backend.resetDefaults();
+        QCOMPARE(backend.volumeStep(), 3);
+        backend.undoLastReset();
+        QCOMPARE(backend.volumeStep(), 7);
+
+        // Exercise guided calibration wizard
+        backend.startCalibrationWizard();
+        QCOMPARE(backend.calibratingEdge(), QStringLiteral("left"));
+        QVERIFY(backend.wizardActive());
+        backend.advanceWizardStep(false);
+        QCOMPARE(backend.calibratingEdge(), QStringLiteral("right"));
+        backend.finishCalibration(false);
+        QCOMPARE(backend.calibratingEdge(), QStringLiteral(""));
+
         backend.setVolumeStep(7);
         backend.setLeftZoneWidth(0.11);
         backend.saveNow();

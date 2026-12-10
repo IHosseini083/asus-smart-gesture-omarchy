@@ -6,16 +6,25 @@
 #include "daemon/daemon_runner.h"
 #include "osd/osd_backend.h"
 
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalSocket>
 #include <QProcess>
+#include <QTime>
+#include <QUrl>
 #include <QVariantMap>
 
 #include <algorithm>
 #include <cmath>
 
 namespace asg {
+
+namespace {
+constexpr const char* kWizardEdges[3] = {"left", "right", "top"};
+}
 
 SettingsBackend::SettingsBackend(const std::filesystem::path& config_path,
                                  bool connect_ipc,
@@ -28,7 +37,7 @@ SettingsBackend::SettingsBackend(const std::filesystem::path& config_path,
     config_existed_ = loaded.loaded_from_file;
 
     save_timer_.setSingleShot(true);
-    save_timer_.setInterval(180);
+    save_timer_.setInterval(160);
     connect(&save_timer_, &QTimer::timeout, this, &SettingsBackend::saveNow);
 
     refreshDiagnostics();
@@ -55,6 +64,7 @@ SettingsBackend::SettingsBackend(const std::filesystem::path& config_path,
             daemon_running_ = false;
             live_fingers_ = 0;
             live_state_ = QStringLiteral("idle");
+            live_trail_.clear();
             emit telemetryChanged();
             emit diagnosticsChanged();
         });
@@ -73,6 +83,12 @@ SettingsBackend::SettingsBackend(const std::filesystem::path& config_path,
     }
 }
 
+SettingsBackend::~SettingsBackend() {
+    if (test_sandbox_active_) {
+        send_dry_run_to_daemon(false);
+    }
+}
+
 QString SettingsBackend::appVersion() const {
     return QString::fromUtf8(kAppVersion.data(), static_cast<qsizetype>(kAppVersion.size()));
 }
@@ -87,6 +103,36 @@ QStringList SettingsBackend::availableActions() const {
         list.append(QString::fromStdString(name));
     }
     return list;
+}
+
+QVariantList SettingsBackend::appRules() const {
+    QVariantList out;
+    for (const auto& r : cfg_.app_rules) {
+        QVariantMap m;
+        m[QStringLiteral("matchClass")] = QString::fromStdString(r.match_class);
+        m[QStringLiteral("edge")] = QString::fromUtf8(edge_name(r.edge).data(),
+                                                      static_cast<qsizetype>(edge_name(r.edge).size()));
+        m[QStringLiteral("actionIncrease")] = QString::fromStdString(r.action_increase);
+        m[QStringLiteral("actionDecrease")] = QString::fromStdString(r.action_decrease);
+        m[QStringLiteral("actionTap")] = QString::fromStdString(r.action_tap);
+        out.append(m);
+    }
+    return out;
+}
+
+double SettingsBackend::zoneWidthMm(const QString& edge) const {
+    const QString e = edge.toLower();
+    if (e == QStringLiteral("left")) return cfg_.left.zone_width * pad_width_mm_;
+    if (e == QStringLiteral("right")) return cfg_.right.zone_width * pad_width_mm_;
+    if (e == QStringLiteral("top")) return cfg_.top.zone_width * pad_height_mm_;
+    if (e == QStringLiteral("bottom")) return cfg_.bottom.zone_width * pad_height_mm_;
+    return 0.0;
+}
+
+double SettingsBackend::calibrationSuggestedMm() const {
+    const bool horiz_edge =
+        (calibrating_edge_ == QStringLiteral("top") || calibrating_edge_ == QStringLiteral("bottom"));
+    return calibration_suggested_width_ * (horiz_edge ? pad_height_mm_ : pad_width_mm_);
 }
 
 void SettingsBackend::schedule_save() {
@@ -118,6 +164,25 @@ void SettingsBackend::connect_daemon_socket() {
     socket_->connectToServer(QString::fromStdString(default_runtime_socket_path().string()));
 }
 
+void SettingsBackend::send_dry_run_to_daemon(bool enable) {
+    if (socket_ && socket_->state() == QLocalSocket::ConnectedState) {
+        const QByteArray payload =
+            enable ? QByteArrayLiteral("{\"cmd\":\"set_dry_run\",\"value\":true}\n")
+                   : QByteArrayLiteral("{\"cmd\":\"set_dry_run\",\"value\":false}\n");
+        socket_->write(payload);
+        socket_->flush();
+    }
+}
+
+void SettingsBackend::setTestSandboxActive(bool v) {
+    if (test_sandbox_active_ == v) return;
+    test_sandbox_active_ = v;
+    send_dry_run_to_daemon(v);
+    emit telemetryChanged();
+    set_status_banner(v ? QStringLiteral("Safe test sandbox enabled (gestures previewed only)")
+                        : QStringLiteral("Live gesture actions active"));
+}
+
 void SettingsBackend::handle_ipc_line(const QByteArray& line) {
     const auto doc = QJsonDocument::fromJson(line);
     if (!doc.isObject()) return;
@@ -128,6 +193,12 @@ void SettingsBackend::handle_ipc_line(const QByteArray& line) {
         daemon_running_ = obj.value(QStringLiteral("running")).toBool();
         daemon_paused_ = obj.value(QStringLiteral("paused")).toBool();
         active_device_name_ = obj.value(QStringLiteral("device_name")).toString();
+        const double w = obj.value(QStringLiteral("width_mm")).toDouble(0.0);
+        const double h = obj.value(QStringLiteral("height_mm")).toDouble(0.0);
+        if (w > 20.0 && h > 20.0) {
+            pad_width_mm_ = w;
+            pad_height_mm_ = h;
+        }
         const QString lg = obj.value(QStringLiteral("last_gesture")).toString();
         if (!lg.isEmpty() && lg != QStringLiteral("none")) last_gesture_ = lg;
         emit telemetryChanged();
@@ -142,6 +213,18 @@ void SettingsBackend::handle_ipc_line(const QByteArray& line) {
         live_edge_ = obj.value(QStringLiteral("edge")).toString(QStringLiteral("none"));
         live_state_ = obj.value(QStringLiteral("state")).toString(QStringLiteral("idle"));
 
+        if (live_fingers_ > 0) {
+            QVariantMap pt;
+            pt[QStringLiteral("x")] = live_x_;
+            pt[QStringLiteral("y")] = live_y_;
+            live_trail_.append(pt);
+            while (live_trail_.size() > 28) {
+                live_trail_.removeFirst();
+            }
+        } else {
+            live_trail_.clear();
+        }
+
         if (!calibrating_edge_.isEmpty() && live_fingers_ == 1) {
             double band = -1.0;
             if (calibrating_edge_ == QStringLiteral("left")) band = live_x_;
@@ -149,10 +232,10 @@ void SettingsBackend::handle_ipc_line(const QByteArray& line) {
             else if (calibrating_edge_ == QStringLiteral("top")) band = live_y_;
             else if (calibrating_edge_ == QStringLiteral("bottom")) band = 1.0 - live_y_;
 
-            if (band >= 0.0 && band <= 0.33) {
+            if (band >= 0.0 && band <= 0.32) {
                 calibration_max_band_ = std::max(calibration_max_band_, band);
                 ++calibration_samples_;
-                calibration_suggested_width_ = std::clamp(calibration_max_band_ + 0.02, 0.05, 0.25);
+                calibration_suggested_width_ = std::clamp(calibration_max_band_ + 0.018, 0.05, 0.25);
                 emit calibrationChanged();
             }
         }
@@ -163,7 +246,22 @@ void SettingsBackend::handle_ipc_line(const QByteArray& line) {
     if (type == QStringLiteral("gesture")) {
         const QString summary = obj.value(QStringLiteral("summary")).toString();
         const QString action = obj.value(QStringLiteral("action")).toString();
+        const QString edge = obj.value(QStringLiteral("edge")).toString();
+        const QString dir = obj.value(QStringLiteral("direction")).toString();
         last_gesture_ = summary.isEmpty() ? action : summary;
+        last_gesture_edge_ = edge;
+        ++gesture_flash_tick_;
+
+        QVariantMap item;
+        item[QStringLiteral("edge")] = edge;
+        item[QStringLiteral("direction")] = dir;
+        item[QStringLiteral("action")] = action;
+        item[QStringLiteral("summary")] = last_gesture_;
+        item[QStringLiteral("time")] = QTime::currentTime().toString(QStringLiteral("HH:mm:ss"));
+        recent_gestures_.prepend(item);
+        while (recent_gestures_.size() > 8) {
+            recent_gestures_.removeLast();
+        }
         emit telemetryChanged();
     }
 }
@@ -175,13 +273,18 @@ void SettingsBackend::refreshDiagnostics() {
     detected_devices_.append(QStringLiteral("auto"));
     for (const auto& t : diag.touchpads) {
         detected_devices_.append(QString::fromStdString(t.name));
+        if (t.width_mm > 20.0 && t.height_mm > 20.0) {
+            pad_width_mm_ = t.width_mm;
+            pad_height_mm_ = t.height_mm;
+        }
     }
 
-    hardware_summary_ = QStringLiteral("%1 %2 · %3 · Kernel %4")
+    hardware_summary_ = QStringLiteral("%1 %2 · %3 · %4×%5 mm")
                             .arg(QString::fromStdString(diag.hardware_vendor),
                                  QString::fromStdString(diag.hardware_model),
-                                 QString::fromStdString(diag.os_name),
-                                 QString::fromStdString(diag.kernel_version));
+                                 QString::fromStdString(diag.os_name))
+                            .arg(qRound(pad_width_mm_))
+                            .arg(qRound(pad_height_mm_));
 
     diagnostic_checks_.clear();
     permissions_ok_ = true;
@@ -201,11 +304,77 @@ void SettingsBackend::refreshDiagnostics() {
     emit diagnosticsChanged();
 }
 
+void SettingsBackend::applyPreset(const QString& name) {
+    undo_snapshot_ = cfg_;
+    emit undoStateChanged();
+
+    const std::string preserved_device = cfg_.general.device;
+    const auto preserved_rules = cfg_.app_rules;
+    cfg_ = Config::preset(name.toStdString());
+    cfg_.general.device = preserved_device;
+    cfg_.app_rules = preserved_rules;
+
+    saveNow();
+    emit configChanged();
+    set_status_banner(QStringLiteral("Applied '%1' preset (Undo available)").arg(name));
+}
+
+void SettingsBackend::resetEdge(const QString& edge) {
+    const auto parsed = parse_edge(edge.toStdString());
+    if (!parsed.has_value() || *parsed == Edge::None) return;
+
+    undo_snapshot_ = cfg_;
+    emit undoStateChanged();
+
+    cfg_.edge(*parsed) = Config::default_edge(*parsed);
+    saveNow();
+    emit configChanged();
+    set_status_banner(QStringLiteral("Reset %1 edge to defaults").arg(edge));
+}
+
 void SettingsBackend::resetDefaults() {
+    undo_snapshot_ = cfg_;
+    emit undoStateChanged();
+
     cfg_ = Config::defaults();
     saveNow();
     emit configChanged();
-    set_status_banner(QStringLiteral("Restored default settings"));
+    set_status_banner(QStringLiteral("All settings restored to factory defaults"));
+}
+
+void SettingsBackend::undoLastReset() {
+    if (!undo_snapshot_.has_value()) return;
+    cfg_ = *undo_snapshot_;
+    undo_snapshot_.reset();
+    emit undoStateChanged();
+    saveNow();
+    emit configChanged();
+    set_status_banner(QStringLiteral("Previous settings restored"));
+}
+
+void SettingsBackend::addAppRule(const QString& matchClass, const QString& edge,
+                                 const QString& inc, const QString& dec, const QString& tap) {
+    const QString trimmed = matchClass.trimmed();
+    if (trimmed.isEmpty()) return;
+    const auto parsed = parse_edge(edge.toStdString());
+    if (!parsed.has_value() || *parsed == Edge::None) return;
+
+    AppRule rule;
+    rule.match_class = trimmed.toStdString();
+    rule.edge = *parsed;
+    rule.action_increase = inc.toStdString();
+    rule.action_decrease = dec.toStdString();
+    rule.action_tap = tap.isEmpty() ? "none" : tap.toStdString();
+    cfg_.app_rules.push_back(std::move(rule));
+    schedule_save();
+    set_status_banner(QStringLiteral("Added rule for %1").arg(trimmed));
+}
+
+void SettingsBackend::removeAppRule(int index) {
+    if (index < 0 || static_cast<size_t>(index) >= cfg_.app_rules.size()) return;
+    cfg_.app_rules.erase(cfg_.app_rules.begin() + index);
+    schedule_save();
+    set_status_banner(QStringLiteral("Removed app override"));
 }
 
 void SettingsBackend::run_systemctl_async(const QStringList& args, const QString& ok_msg) {
@@ -254,27 +423,82 @@ void SettingsBackend::togglePause() {
     }
 }
 
+void SettingsBackend::apply_calibrated_edge_value(const QString& edge, double width) {
+    if (edge == QStringLiteral("left")) setLeftZoneWidth(width);
+    else if (edge == QStringLiteral("right")) setRightZoneWidth(width);
+    else if (edge == QStringLiteral("top")) setTopZoneWidth(width);
+    else if (edge == QStringLiteral("bottom")) setBottomZoneWidth(width);
+}
+
 void SettingsBackend::startCalibration(const QString& edge) {
+    wizard_active_ = false;
     calibrating_edge_ = edge.toLower();
     calibration_samples_ = 0;
     calibration_max_band_ = 0.0;
     calibration_suggested_width_ = 0.09;
+    setTestSandboxActive(true);
     emit calibrationChanged();
-    set_status_banner(QStringLiteral("Calibrating %1 edge — slide comfortably along the edge").arg(calibrating_edge_));
+    set_status_banner(QStringLiteral("Slide comfortably along the %1 edge (safe test mode active)")
+                          .arg(calibrating_edge_));
+}
+
+void SettingsBackend::startCalibrationWizard() {
+    wizard_active_ = true;
+    wizard_step_ = 0;
+    calibrating_edge_ = QString::fromLatin1(kWizardEdges[0]);
+    calibration_samples_ = 0;
+    calibration_max_band_ = 0.0;
+    calibration_suggested_width_ = cfg_.left.zone_width;
+    setTestSandboxActive(true);
+    emit calibrationChanged();
+    set_status_banner(QStringLiteral("Step 1 of 3: Slide along your LEFT edge"));
+}
+
+void SettingsBackend::advanceWizardStep(bool applyCurrent) {
+    if (!wizard_active_) {
+        finishCalibration(applyCurrent);
+        return;
+    }
+
+    if (applyCurrent && calibration_samples_ > 0 && !calibrating_edge_.isEmpty()) {
+        apply_calibrated_edge_value(calibrating_edge_, calibration_suggested_width_);
+        saveNow();
+    }
+
+    ++wizard_step_;
+    if (wizard_step_ >= 3) {
+        wizard_active_ = false;
+        calibrating_edge_.clear();
+        setTestSandboxActive(false);
+        emit calibrationChanged();
+        set_status_banner(QStringLiteral("Guided calibration complete — all edge zones saved"));
+        return;
+    }
+
+    calibrating_edge_ = QString::fromLatin1(kWizardEdges[wizard_step_]);
+    calibration_samples_ = 0;
+    calibration_max_band_ = 0.0;
+    calibration_suggested_width_ =
+        (wizard_step_ == 1) ? cfg_.right.zone_width : cfg_.top.zone_width;
+    emit calibrationChanged();
+    set_status_banner(QStringLiteral("Step %1 of 3: Slide along your %2 edge")
+                          .arg(wizard_step_ + 1)
+                          .arg(calibrating_edge_.toUpper()));
 }
 
 void SettingsBackend::finishCalibration(bool apply) {
     if (apply && !calibrating_edge_.isEmpty() && calibration_samples_ > 0) {
-        if (calibrating_edge_ == QStringLiteral("left")) setLeftZoneWidth(calibration_suggested_width_);
-        else if (calibrating_edge_ == QStringLiteral("right")) setRightZoneWidth(calibration_suggested_width_);
-        else if (calibrating_edge_ == QStringLiteral("top")) setTopZoneWidth(calibration_suggested_width_);
-        else if (calibrating_edge_ == QStringLiteral("bottom")) setBottomZoneWidth(calibration_suggested_width_);
+        apply_calibrated_edge_value(calibrating_edge_, calibration_suggested_width_);
         saveNow();
-        set_status_banner(QStringLiteral("Applied calibrated %1 zone width (%2%)")
+        set_status_banner(QStringLiteral("Applied calibrated %1 edge (%2% · %3 mm)")
                               .arg(calibrating_edge_)
-                              .arg(qRound(calibration_suggested_width_ * 100.0)));
+                              .arg(qRound(calibration_suggested_width_ * 100.0))
+                              .arg(calibrationSuggestedMm(), 0, 'f', 1));
     }
+    wizard_active_ = false;
+    wizard_step_ = 0;
     calibrating_edge_.clear();
+    setTestSandboxActive(false);
     emit calibrationChanged();
 }
 
@@ -287,10 +511,27 @@ void SettingsBackend::simulateTouch(double nx, double ny, int fingers, const QSt
     emit telemetryChanged();
 }
 
+void SettingsBackend::clearRecentGestures() {
+    recent_gestures_.clear();
+    emit telemetryChanged();
+}
+
 void SettingsBackend::testOsd() {
     CompositeOsdBackend osd;
     osd.show({"volume-high", "", 65, cfg_.osd.duration_ms}, cfg_.osd);
     set_status_banner(QStringLiteral("Triggered OSD preview"));
+}
+
+void SettingsBackend::copyDiagnosticsToClipboard() {
+    if (auto* cb = QGuiApplication::clipboard()) {
+        cb->setText(diagnosticsPlainText());
+        set_status_banner(QStringLiteral("Diagnostics report copied to clipboard"));
+    }
+}
+
+void SettingsBackend::openConfigFolder() {
+    const auto dir = config_path_.parent_path();
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QString::fromStdString(dir.string())));
 }
 
 QString SettingsBackend::diagnosticsPlainText() const {
@@ -322,6 +563,7 @@ void SettingsBackend::setCancelOnMultitouch(bool v) { if (cfg_.general.cancel_on
 void SettingsBackend::setCancelOnClick(bool v) { if (cfg_.general.cancel_on_click != v) { cfg_.general.cancel_on_click = v; schedule_save(); } }
 void SettingsBackend::setCornerDeadzone(double v) { v = std::clamp(v, 0.0, 0.25); if (std::abs(cfg_.general.corner_deadzone - v) > 1e-4) { cfg_.general.corner_deadzone = v; schedule_save(); } }
 void SettingsBackend::setSmoothingAlpha(double v) { v = std::clamp(v, 0.05, 1.0); if (std::abs(cfg_.general.smoothing_alpha - v) > 1e-4) { cfg_.general.smoothing_alpha = v; schedule_save(); } }
+void SettingsBackend::setMinGestureDurationMs(int v) { v = std::clamp(v, 0, 300); if (cfg_.general.min_gesture_duration_ms != v) { cfg_.general.min_gesture_duration_ms = v; schedule_save(); } }
 
 void SettingsBackend::setVolumeStep(int v) { v = std::clamp(v, 1, 25); if (cfg_.volume.step_percent != v) { cfg_.volume.step_percent = v; schedule_save(); } }
 void SettingsBackend::setVolumeMax(int v) { v = std::clamp(v, 50, 150); if (cfg_.volume.max_percent != v) { cfg_.volume.max_percent = v; schedule_save(); } }
@@ -339,6 +581,7 @@ void SettingsBackend::setOsdDurationMs(int v) { v = std::clamp(v, 300, 5000); if
 
 void SettingsBackend::setLeftEnabled(bool v) { if (cfg_.left.enabled != v) { cfg_.left.enabled = v; schedule_save(); } }
 void SettingsBackend::setLeftZoneWidth(double v) { v = std::clamp(v, 0.03, 0.30); if (std::abs(cfg_.left.zone_width - v) > 1e-4) { cfg_.left.zone_width = v; schedule_save(); } }
+void SettingsBackend::setLeftThreshold(double v) { v = std::clamp(v, 0.015, 0.25); if (std::abs(cfg_.left.activation_threshold - v) > 1e-4) { cfg_.left.activation_threshold = v; schedule_save(); } }
 void SettingsBackend::setLeftStepDistance(double v) { v = std::clamp(v, 0.015, 0.20); if (std::abs(cfg_.left.step_distance - v) > 1e-4) { cfg_.left.step_distance = v; schedule_save(); } }
 void SettingsBackend::setLeftInvert(bool v) { if (cfg_.left.invert != v) { cfg_.left.invert = v; schedule_save(); } }
 void SettingsBackend::setLeftActionIncrease(const QString& v) { const auto s = v.toStdString(); if (cfg_.left.action_increase != s) { cfg_.left.action_increase = s; schedule_save(); } }
@@ -347,6 +590,7 @@ void SettingsBackend::setLeftActionTap(const QString& v) { const auto s = v.toSt
 
 void SettingsBackend::setRightEnabled(bool v) { if (cfg_.right.enabled != v) { cfg_.right.enabled = v; schedule_save(); } }
 void SettingsBackend::setRightZoneWidth(double v) { v = std::clamp(v, 0.03, 0.30); if (std::abs(cfg_.right.zone_width - v) > 1e-4) { cfg_.right.zone_width = v; schedule_save(); } }
+void SettingsBackend::setRightThreshold(double v) { v = std::clamp(v, 0.015, 0.25); if (std::abs(cfg_.right.activation_threshold - v) > 1e-4) { cfg_.right.activation_threshold = v; schedule_save(); } }
 void SettingsBackend::setRightStepDistance(double v) { v = std::clamp(v, 0.015, 0.20); if (std::abs(cfg_.right.step_distance - v) > 1e-4) { cfg_.right.step_distance = v; schedule_save(); } }
 void SettingsBackend::setRightInvert(bool v) { if (cfg_.right.invert != v) { cfg_.right.invert = v; schedule_save(); } }
 void SettingsBackend::setRightActionIncrease(const QString& v) { const auto s = v.toStdString(); if (cfg_.right.action_increase != s) { cfg_.right.action_increase = s; schedule_save(); } }

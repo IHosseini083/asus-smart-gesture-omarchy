@@ -134,6 +134,40 @@ Config Config::defaults() {
     return cfg;
 }
 
+EdgeConfig Config::default_edge(Edge e) {
+    const Config def = Config::defaults();
+    return def.edge(e);
+}
+
+Config Config::preset(std::string_view name) {
+    Config cfg = Config::defaults();
+    const std::string lower = to_lower(name);
+    if (lower == "comfort" || lower == "wide") {
+        // Wider, forgiving border zones for relaxed one-handed slides
+        cfg.left.zone_width = 0.12;
+        cfg.right.zone_width = 0.12;
+        cfg.top.zone_width = 0.14;
+        cfg.bottom.zone_width = 0.12;
+        cfg.left.step_distance = 0.05;
+        cfg.right.step_distance = 0.05;
+        cfg.volume.step_percent = 4;
+        cfg.brightness.step_percent = 5;
+        cfg.general.smoothing_alpha = 0.30;
+    } else if (lower == "precision" || lower == "fine") {
+        // Narrow outer strips with fine 2% increments and snappy response
+        cfg.left.zone_width = 0.07;
+        cfg.right.zone_width = 0.07;
+        cfg.top.zone_width = 0.09;
+        cfg.bottom.zone_width = 0.07;
+        cfg.left.step_distance = 0.035;
+        cfg.right.step_distance = 0.035;
+        cfg.volume.step_percent = 2;
+        cfg.brightness.step_percent = 2;
+        cfg.general.smoothing_alpha = 0.45;
+    }
+    return cfg;
+}
+
 const EdgeConfig& Config::edge(Edge e) const {
     switch (e) {
         case Edge::Left:   return left;

@@ -33,7 +33,7 @@ int main() {
     // 1. version
     const auto ver = run_cli({"version"});
     ASG_CHECK(ver.exit_code == 0);
-    ASG_CHECK(ver.stdout_text.contains("asus-smart-gesture 0.1.0"));
+    ASG_CHECK(ver.stdout_text.contains("asus-smart-gesture 0.2.0"));
 
     // 2. devices --json
     const auto devs = run_cli({"devices", "--json"});

@@ -195,6 +195,13 @@ std::vector<TouchpadInfo> discover_touchpads() {
             info.has_pressure = sysfs_bit_set(abs_caps, ABS_MT_PRESSURE) || sysfs_bit_set(abs_caps, ABS_PRESSURE);
             info.has_touch_major = sysfs_bit_set(abs_caps, ABS_MT_TOUCH_MAJOR);
 
+            if (const char* wmm = udev_device_get_property_value(dev, "ID_INPUT_WIDTH_MM"); wmm && *wmm) {
+                try { info.width_mm = std::stod(wmm); } catch (...) {}
+            }
+            if (const char* hmm = udev_device_get_property_value(dev, "ID_INPUT_HEIGHT_MM"); hmm && *hmm) {
+                try { info.height_mm = std::stod(hmm); } catch (...) {}
+            }
+
             // Probe exact axis bounds via libevdev (O_RDONLY | O_NONBLOCK — strictly passive)
             const int fd = ::open(devnode, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
             if (fd >= 0) {
@@ -215,6 +222,12 @@ std::vector<TouchpadInfo> discover_touchpads() {
 
                     if (const int slots = libevdev_get_num_slots(evdev); slots > 0) {
                         info.max_slots = slots;
+                    }
+                    if (info.width_mm <= 0.0 && info.x_axis.valid() && info.x_axis.resolution > 0) {
+                        info.width_mm = static_cast<double>(info.x_axis.span()) / info.x_axis.resolution;
+                    }
+                    if (info.height_mm <= 0.0 && info.y_axis.valid() && info.y_axis.resolution > 0) {
+                        info.height_mm = static_cast<double>(info.y_axis.span()) / info.y_axis.resolution;
                     }
                     libevdev_free(evdev);
                 } else {

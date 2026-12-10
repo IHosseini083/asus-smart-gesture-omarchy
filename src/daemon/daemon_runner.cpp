@@ -87,18 +87,23 @@ bool write_line_nonblocking(int fd, const std::string& line) {
 
 std::string build_status_json(const Config& cfg,
                               const EvdevReader& reader,
+                              double width_mm,
+                              double height_mm,
                               const std::filesystem::path& cfg_path,
                               const std::string& last_gesture,
-                              bool paused) {
+                              bool paused,
+                              bool temp_dry_run) {
     QJsonObject obj;
     obj["running"] = true;
     obj["version"] = QString::fromUtf8(kAppVersion.data(), static_cast<qsizetype>(kAppVersion.size()));
     obj["paused"] = paused;
     obj["enabled"] = cfg.general.enabled;
-    obj["dry_run"] = cfg.general.dry_run;
+    obj["dry_run"] = cfg.general.dry_run || temp_dry_run;
     obj["device_connected"] = reader.is_open();
     obj["device_path"] = QString::fromStdString(reader.device_path());
     obj["device_name"] = QString::fromStdString(reader.device_name());
+    obj["width_mm"] = width_mm;
+    obj["height_mm"] = height_mm;
     obj["config_path"] = QString::fromStdString(cfg_path.string());
     obj["last_gesture"] = QString::fromStdString(last_gesture);
     return QJsonDocument(obj).toJson(QJsonDocument::Compact).toStdString();
@@ -210,6 +215,9 @@ int run_daemon(const DaemonOptions& options) {
     std::vector<IpcClient> clients;
     std::string last_gesture = "none";
     bool runtime_paused = cfg.general.paused;
+    bool temp_dry_run = false;
+    double pad_width_mm = 0.0;
+    double pad_height_mm = 0.0;
 
     std::string last_open_error;
 
@@ -235,6 +243,8 @@ int run_daemon(const DaemonOptions& options) {
             return false;
         }
         last_open_error.clear();
+        pad_width_mm = chosen->width_mm;
+        pad_height_mm = chosen->height_mm;
         engine.set_axes(reader.x_axis(), reader.y_axis());
         log_info("daemon", "Monitoring touchpad (read-only, non-grabbing): " + reader.device_name() +
                                " [" + reader.device_path() + "] X=" +
@@ -253,7 +263,7 @@ int run_daemon(const DaemonOptions& options) {
         }
         const std::string prev_dev = cfg.general.device;
         cfg = next.config;
-        if (options.dry_run_override) cfg.general.dry_run = true;
+        if (options.dry_run_override || temp_dry_run) cfg.general.dry_run = true;
         if (options.verbose_override) cfg.general.log_level = "debug";
         runtime_paused = cfg.general.paused;
         Logger::instance().set_level(parse_log_level(cfg.general.log_level));
@@ -440,8 +450,19 @@ int run_daemon(const DaemonOptions& options) {
                 char buf[512];
                 const ssize_t n = ::read(it->fd, buf, sizeof(buf));
                 if (n <= 0) {
+                    const bool was_sub = it->subscribed;
                     ::close(it->fd);
                     it = clients.erase(it);
+                    if (was_sub && temp_dry_run) {
+                        const bool any_sub = std::any_of(clients.begin(), clients.end(),
+                                                         [](const IpcClient& c) { return c.subscribed; });
+                        if (!any_sub) {
+                            temp_dry_run = false;
+                            Config eff = cfg;
+                            if (options.dry_run_override) eff.general.dry_run = true;
+                            dispatcher.update_config(eff);
+                        }
+                    }
                     break;
                 }
                 it->read_buf.append(buf, static_cast<size_t>(n));
@@ -454,7 +475,8 @@ int run_daemon(const DaemonOptions& options) {
 
                     if (cmd == "status") {
                         write_line_nonblocking(it->fd,
-                                               build_status_json(cfg, reader, cfg_path, last_gesture, runtime_paused));
+                                               build_status_json(cfg, reader, pad_width_mm, pad_height_mm,
+                                                                 cfg_path, last_gesture, runtime_paused, temp_dry_run));
                     } else if (cmd == "pause") {
                         runtime_paused = true;
                         cfg.general.paused = true;
@@ -465,13 +487,21 @@ int run_daemon(const DaemonOptions& options) {
                         cfg.general.paused = false;
                         engine.update_config(cfg);
                         write_line_nonblocking(it->fd, R"({"ok":true,"paused":false})");
+                    } else if (cmd == "set_dry_run") {
+                        temp_dry_run = doc.object().value("value").toBool(false);
+                        Config eff = cfg;
+                        if (options.dry_run_override || temp_dry_run) eff.general.dry_run = true;
+                        dispatcher.update_config(eff);
+                        write_line_nonblocking(it->fd, temp_dry_run ? R"({"ok":true,"dry_run":true})"
+                                                                    : R"({"ok":true,"dry_run":false})");
                     } else if (cmd == "reload") {
                         reload_config();
                         write_line_nonblocking(it->fd, R"({"ok":true})");
                     } else if (cmd == "subscribe") {
                         it->subscribed = true;
                         write_line_nonblocking(it->fd,
-                                               build_status_json(cfg, reader, cfg_path, last_gesture, runtime_paused));
+                                               build_status_json(cfg, reader, pad_width_mm, pad_height_mm,
+                                                                 cfg_path, last_gesture, runtime_paused, temp_dry_run));
                     } else {
                         write_line_nonblocking(it->fd, R"({"ok":false,"error":"unknown_command"})");
                     }

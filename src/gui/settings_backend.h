@@ -9,6 +9,7 @@
 #include <QVariantList>
 
 #include <filesystem>
+#include <optional>
 
 class QLocalSocket;
 
@@ -28,6 +29,7 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool cancelOnClick READ cancelOnClick WRITE setCancelOnClick NOTIFY configChanged)
     Q_PROPERTY(double cornerDeadzone READ cornerDeadzone WRITE setCornerDeadzone NOTIFY configChanged)
     Q_PROPERTY(double smoothingAlpha READ smoothingAlpha WRITE setSmoothingAlpha NOTIFY configChanged)
+    Q_PROPERTY(int minGestureDurationMs READ minGestureDurationMs WRITE setMinGestureDurationMs NOTIFY configChanged)
 
     // Volume, brightness, media, OSD
     Q_PROPERTY(int volumeStep READ volumeStep WRITE setVolumeStep NOTIFY configChanged)
@@ -47,6 +49,7 @@ class SettingsBackend : public QObject {
     // Left / Right / Top / Bottom edges
     Q_PROPERTY(bool leftEnabled READ leftEnabled WRITE setLeftEnabled NOTIFY configChanged)
     Q_PROPERTY(double leftZoneWidth READ leftZoneWidth WRITE setLeftZoneWidth NOTIFY configChanged)
+    Q_PROPERTY(double leftThreshold READ leftThreshold WRITE setLeftThreshold NOTIFY configChanged)
     Q_PROPERTY(double leftStepDistance READ leftStepDistance WRITE setLeftStepDistance NOTIFY configChanged)
     Q_PROPERTY(bool leftInvert READ leftInvert WRITE setLeftInvert NOTIFY configChanged)
     Q_PROPERTY(QString leftActionIncrease READ leftActionIncrease WRITE setLeftActionIncrease NOTIFY configChanged)
@@ -55,6 +58,7 @@ class SettingsBackend : public QObject {
 
     Q_PROPERTY(bool rightEnabled READ rightEnabled WRITE setRightEnabled NOTIFY configChanged)
     Q_PROPERTY(double rightZoneWidth READ rightZoneWidth WRITE setRightZoneWidth NOTIFY configChanged)
+    Q_PROPERTY(double rightThreshold READ rightThreshold WRITE setRightThreshold NOTIFY configChanged)
     Q_PROPERTY(double rightStepDistance READ rightStepDistance WRITE setRightStepDistance NOTIFY configChanged)
     Q_PROPERTY(bool rightInvert READ rightInvert WRITE setRightInvert NOTIFY configChanged)
     Q_PROPERTY(QString rightActionIncrease READ rightActionIncrease WRITE setRightActionIncrease NOTIFY configChanged)
@@ -77,16 +81,24 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString bottomActionDecrease READ bottomActionDecrease WRITE setBottomActionDecrease NOTIFY configChanged)
     Q_PROPERTY(QString bottomActionTap READ bottomActionTap WRITE setBottomActionTap NOTIFY configChanged)
 
-    // Discovery, diagnostics & daemon live state
+    // App-specific rules
+    Q_PROPERTY(QVariantList appRules READ appRules NOTIFY configChanged)
+
+    // Discovery, physical touchpad geometry & diagnostics
     Q_PROPERTY(QStringList availableActions READ availableActions CONSTANT)
     Q_PROPERTY(QStringList detectedDevices READ detectedDevices NOTIFY diagnosticsChanged)
     Q_PROPERTY(QVariantList diagnosticChecks READ diagnosticChecks NOTIFY diagnosticsChanged)
     Q_PROPERTY(QString hardwareSummary READ hardwareSummary NOTIFY diagnosticsChanged)
+    Q_PROPERTY(double padWidthMm READ padWidthMm NOTIFY diagnosticsChanged)
+    Q_PROPERTY(double padHeightMm READ padHeightMm NOTIFY diagnosticsChanged)
+    Q_PROPERTY(double padAspectRatio READ padAspectRatio NOTIFY diagnosticsChanged)
     Q_PROPERTY(bool permissionsOk READ permissionsOk NOTIFY diagnosticsChanged)
     Q_PROPERTY(bool needsFirstRun READ needsFirstRun NOTIFY diagnosticsChanged)
 
+    // Daemon live state, trail & history
     Q_PROPERTY(bool daemonRunning READ daemonRunning NOTIFY telemetryChanged)
     Q_PROPERTY(bool daemonPaused READ daemonPaused NOTIFY telemetryChanged)
+    Q_PROPERTY(bool testSandboxActive READ testSandboxActive WRITE setTestSandboxActive NOTIFY telemetryChanged)
     Q_PROPERTY(QString activeDeviceName READ activeDeviceName NOTIFY telemetryChanged)
     Q_PROPERTY(double liveX READ liveX NOTIFY telemetryChanged)
     Q_PROPERTY(double liveY READ liveY NOTIFY telemetryChanged)
@@ -94,18 +106,29 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString liveEdge READ liveEdge NOTIFY telemetryChanged)
     Q_PROPERTY(QString liveState READ liveState NOTIFY telemetryChanged)
     Q_PROPERTY(QString lastGesture READ lastGesture NOTIFY telemetryChanged)
+    Q_PROPERTY(QString lastGestureEdge READ lastGestureEdge NOTIFY telemetryChanged)
+    Q_PROPERTY(int gestureFlashTick READ gestureFlashTick NOTIFY telemetryChanged)
+    Q_PROPERTY(QVariantList liveTrail READ liveTrail NOTIFY telemetryChanged)
+    Q_PROPERTY(QVariantList recentGestures READ recentGestures NOTIFY telemetryChanged)
 
-    // Interactive calibration state
+    // Guided calibration state
     Q_PROPERTY(QString calibratingEdge READ calibratingEdge NOTIFY calibrationChanged)
+    Q_PROPERTY(bool wizardActive READ wizardActive NOTIFY calibrationChanged)
+    Q_PROPERTY(int wizardStep READ wizardStep NOTIFY calibrationChanged)
     Q_PROPERTY(int calibrationSamples READ calibrationSamples NOTIFY calibrationChanged)
+    Q_PROPERTY(double calibrationProgress READ calibrationProgress NOTIFY calibrationChanged)
     Q_PROPERTY(double calibrationSuggestedWidth READ calibrationSuggestedWidth NOTIFY calibrationChanged)
+    Q_PROPERTY(double calibrationSuggestedMm READ calibrationSuggestedMm NOTIFY calibrationChanged)
 
+    // Undo / reset & status banner
+    Q_PROPERTY(bool canUndoReset READ canUndoReset NOTIFY undoStateChanged)
     Q_PROPERTY(QString statusBanner READ statusBanner NOTIFY statusBannerChanged)
 
 public:
     explicit SettingsBackend(const std::filesystem::path& config_path = {},
                              bool connect_ipc = true,
                              QObject* parent = nullptr);
+    ~SettingsBackend() override;
 
     QString appVersion() const;
     QString configPath() const;
@@ -126,6 +149,8 @@ public:
     void setCornerDeadzone(double v);
     double smoothingAlpha() const { return cfg_.general.smoothing_alpha; }
     void setSmoothingAlpha(double v);
+    int minGestureDurationMs() const { return cfg_.general.min_gesture_duration_ms; }
+    void setMinGestureDurationMs(int v);
 
     int volumeStep() const { return cfg_.volume.step_percent; }
     void setVolumeStep(int v);
@@ -157,6 +182,8 @@ public:
     void setLeftEnabled(bool v);
     double leftZoneWidth() const { return cfg_.left.zone_width; }
     void setLeftZoneWidth(double v);
+    double leftThreshold() const { return cfg_.left.activation_threshold; }
+    void setLeftThreshold(double v);
     double leftStepDistance() const { return cfg_.left.step_distance; }
     void setLeftStepDistance(double v);
     bool leftInvert() const { return cfg_.left.invert; }
@@ -172,6 +199,8 @@ public:
     void setRightEnabled(bool v);
     double rightZoneWidth() const { return cfg_.right.zone_width; }
     void setRightZoneWidth(double v);
+    double rightThreshold() const { return cfg_.right.activation_threshold; }
+    void setRightThreshold(double v);
     double rightStepDistance() const { return cfg_.right.step_distance; }
     void setRightStepDistance(double v);
     bool rightInvert() const { return cfg_.right.invert; }
@@ -213,15 +242,23 @@ public:
     QString bottomActionTap() const { return QString::fromStdString(cfg_.bottom.action_tap); }
     void setBottomActionTap(const QString& v);
 
+    QVariantList appRules() const;
     QStringList availableActions() const;
     QStringList detectedDevices() const { return detected_devices_; }
     QVariantList diagnosticChecks() const { return diagnostic_checks_; }
     QString hardwareSummary() const { return hardware_summary_; }
+    double padWidthMm() const { return pad_width_mm_; }
+    double padHeightMm() const { return pad_height_mm_; }
+    double padAspectRatio() const {
+        return (pad_width_mm_ > 0.0 && pad_height_mm_ > 0.0) ? (pad_width_mm_ / pad_height_mm_) : 1.54;
+    }
     bool permissionsOk() const { return permissions_ok_; }
     bool needsFirstRun() const { return !config_existed_ || !permissions_ok_ || !daemon_running_; }
 
     bool daemonRunning() const { return daemon_running_; }
     bool daemonPaused() const { return daemon_paused_; }
+    bool testSandboxActive() const { return test_sandbox_active_; }
+    void setTestSandboxActive(bool v);
     QString activeDeviceName() const { return active_device_name_; }
     double liveX() const { return live_x_; }
     double liveY() const { return live_y_; }
@@ -229,23 +266,49 @@ public:
     QString liveEdge() const { return live_edge_; }
     QString liveState() const { return live_state_; }
     QString lastGesture() const { return last_gesture_; }
+    QString lastGestureEdge() const { return last_gesture_edge_; }
+    int gestureFlashTick() const { return gesture_flash_tick_; }
+    QVariantList liveTrail() const { return live_trail_; }
+    QVariantList recentGestures() const { return recent_gestures_; }
 
     QString calibratingEdge() const { return calibrating_edge_; }
+    bool wizardActive() const { return wizard_active_; }
+    int wizardStep() const { return wizard_step_; }
     int calibrationSamples() const { return calibration_samples_; }
+    double calibrationProgress() const { return std::min(1.0, static_cast<double>(calibration_samples_) / 20.0); }
     double calibrationSuggestedWidth() const { return calibration_suggested_width_; }
+    double calibrationSuggestedMm() const;
+
+    bool canUndoReset() const { return undo_snapshot_.has_value(); }
     QString statusBanner() const { return status_banner_; }
 
+    Q_INVOKABLE double zoneWidthMm(const QString& edge) const;
     Q_INVOKABLE void refreshDiagnostics();
+    Q_INVOKABLE void applyPreset(const QString& name);
+    Q_INVOKABLE void resetEdge(const QString& edge);
     Q_INVOKABLE void resetDefaults();
+    Q_INVOKABLE void undoLastReset();
     Q_INVOKABLE void saveNow();
+
+    Q_INVOKABLE void addAppRule(const QString& matchClass, const QString& edge,
+                                const QString& inc, const QString& dec, const QString& tap);
+    Q_INVOKABLE void removeAppRule(int index);
+
     Q_INVOKABLE void enableAndStartService();
     Q_INVOKABLE void restartService();
     Q_INVOKABLE void stopService();
     Q_INVOKABLE void togglePause();
+
     Q_INVOKABLE void startCalibration(const QString& edge);
+    Q_INVOKABLE void startCalibrationWizard();
+    Q_INVOKABLE void advanceWizardStep(bool applyCurrent);
     Q_INVOKABLE void finishCalibration(bool apply);
+
     Q_INVOKABLE void simulateTouch(double nx, double ny, int fingers, const QString& edge, const QString& state);
+    Q_INVOKABLE void clearRecentGestures();
     Q_INVOKABLE void testOsd();
+    Q_INVOKABLE void copyDiagnosticsToClipboard();
+    Q_INVOKABLE void openConfigFolder();
     Q_INVOKABLE QString diagnosticsPlainText() const;
 
 signals:
@@ -253,6 +316,7 @@ signals:
     void diagnosticsChanged();
     void telemetryChanged();
     void calibrationChanged();
+    void undoStateChanged();
     void statusBannerChanged();
 
 private:
@@ -261,9 +325,12 @@ private:
     void handle_ipc_line(const QByteArray& line);
     void set_status_banner(const QString& msg);
     void run_systemctl_async(const QStringList& args, const QString& ok_msg);
+    void send_dry_run_to_daemon(bool enable);
+    void apply_calibrated_edge_value(const QString& edge, double width);
 
     std::filesystem::path config_path_;
     Config cfg_;
+    std::optional<Config> undo_snapshot_;
     bool config_existed_ = false;
     bool connect_ipc_ = true;
 
@@ -275,10 +342,13 @@ private:
     QStringList detected_devices_;
     QVariantList diagnostic_checks_;
     QString hardware_summary_;
+    double pad_width_mm_ = 128.0;
+    double pad_height_mm_ = 83.0;
     bool permissions_ok_ = false;
 
     bool daemon_running_ = false;
     bool daemon_paused_ = false;
+    bool test_sandbox_active_ = false;
     QString active_device_name_;
     double live_x_ = 0.5;
     double live_y_ = 0.5;
@@ -286,8 +356,14 @@ private:
     QString live_edge_{"none"};
     QString live_state_{"idle"};
     QString last_gesture_{"None yet"};
+    QString last_gesture_edge_;
+    int gesture_flash_tick_ = 0;
+    QVariantList live_trail_;
+    QVariantList recent_gestures_;
 
     QString calibrating_edge_;
+    bool wizard_active_ = false;
+    int wizard_step_ = 0;
     int calibration_samples_ = 0;
     double calibration_max_band_ = 0.0;
     double calibration_suggested_width_ = 0.09;

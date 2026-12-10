@@ -31,6 +31,8 @@ int main(int argc, char* argv[]) {
     parser.addVersionOption();
 
     QCommandLineOption tray_opt(QStringLiteral("tray"), QStringLiteral("Start minimized in the system tray"));
+    QCommandLineOption tab_opt(QStringLiteral("tab"), QStringLiteral("Initial tab index (0-3)"), QStringLiteral("index"), QStringLiteral("0"));
+    QCommandLineOption theme_opt(QStringLiteral("theme-file"), QStringLiteral("Override colors.toml path"), QStringLiteral("path"), QStringLiteral(""));
     QCommandLineOption osd_only_opt(QStringLiteral("osd-only"), QStringLiteral("Show a single Wayland OSD and exit"));
     QCommandLineOption osd_icon_opt(QStringLiteral("osd-icon"), QStringLiteral("OSD icon key"), QStringLiteral("icon"), QStringLiteral("volume-high"));
     QCommandLineOption osd_msg_opt(QStringLiteral("osd-message"), QStringLiteral("OSD message"), QStringLiteral("message"), QStringLiteral(""));
@@ -38,10 +40,10 @@ int main(int argc, char* argv[]) {
     QCommandLineOption osd_pos_opt(QStringLiteral("osd-position"), QStringLiteral("OSD position"), QStringLiteral("pos"), QStringLiteral("bottom-center"));
     QCommandLineOption osd_scale_opt(QStringLiteral("osd-scale"), QStringLiteral("OSD scale"), QStringLiteral("scale"), QStringLiteral("1.0"));
     QCommandLineOption osd_dur_opt(QStringLiteral("osd-duration"), QStringLiteral("OSD duration ms"), QStringLiteral("ms"), QStringLiteral("1200"));
-    parser.addOptions({tray_opt, osd_only_opt, osd_icon_opt, osd_msg_opt, osd_prog_opt, osd_pos_opt, osd_scale_opt, osd_dur_opt});
+    parser.addOptions({tray_opt, tab_opt, theme_opt, osd_only_opt, osd_icon_opt, osd_msg_opt, osd_prog_opt, osd_pos_opt, osd_scale_opt, osd_dur_opt});
     parser.process(app);
 
-    asg::OmarchyTheme theme;
+    asg::OmarchyTheme theme(parser.value(theme_opt));
 
     // One-shot LayerShellQt OSD mode
     if (parser.isSet(osd_only_opt)) {
@@ -71,6 +73,9 @@ int main(int argc, char* argv[]) {
 
     auto* main_window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
     if (!main_window) return 1;
+    if (parser.isSet(tab_opt)) {
+        main_window->setProperty("currentTab", parser.value(tab_opt).toInt());
+    }
 
     // Optional native Wayland StatusNotifierItem system tray
     asg::StatusNotifierItem tray;
