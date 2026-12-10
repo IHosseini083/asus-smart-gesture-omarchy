@@ -45,8 +45,8 @@ check() {
 
 package() {
     DESTDIR="${pkgdir}" cmake --install "${srcdir}/build"
-    install -Dm644 "${srcdir}/${pkgname}-${pkgver}/packaging/udev/60-asus-smart-gesture.rules" \
-        "${pkgdir}/usr/lib/udev/rules.d/60-asus-smart-gesture.rules"
+    install -Dm644 "${srcdir}/${pkgname}-${pkgver}/packaging/udev/70-asus-smart-gesture.rules" \
+        "${pkgdir}/usr/lib/udev/rules.d/70-asus-smart-gesture.rules"
     install -Dm644 "${srcdir}/${pkgname}-${pkgver}/LICENSE" \
         "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
 }

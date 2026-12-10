@@ -13,7 +13,7 @@ asus-smart-gesture devices
 
 **Fix (Recommended — seat-scoped touchpad-only access)**:
 ```bash
-sudo install -Dm644 packaging/udev/60-asus-smart-gesture.rules /etc/udev/rules.d/60-asus-smart-gesture.rules
+sudo install -Dm644 packaging/udev/70-asus-smart-gesture.rules /etc/udev/rules.d/70-asus-smart-gesture.rules
 sudo udevadm control --reload-rules
 sudo udevadm trigger --subsystem-match=input --action=change
 ```

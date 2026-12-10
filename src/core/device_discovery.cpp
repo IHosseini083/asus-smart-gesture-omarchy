@@ -366,8 +366,8 @@ SystemDiagnostics run_system_diagnostics(const std::string& device_preference) {
                 false,
                 false,
                 "Cannot open " + selected->device_path + ": " + selected->access_error,
-                "Install the seat-scoped udev rule (60-asus-smart-gesture.rules) and run "
-                "'sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=input', "
+                "Install the seat-scoped udev rule (70-asus-smart-gesture.rules) and run "
+                "'sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=input --action=change', "
                 "or run scripts/install.sh.",
             });
         }

@@ -1,5 +1,0 @@
-# ASUS Smart Gesture — Seat-scoped read access for touchpad devices only.
-# Grants the active physical console user (via systemd-logind uaccess ACL)
-# access strictly to touchpad evdev nodes (ID_INPUT_TOUCHPAD=1).
-# Keyboards and all other input devices are intentionally NOT matched.
-SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"

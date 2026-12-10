@@ -28,7 +28,7 @@ Usage: $0 [options]
   --prefix=<dir>      Install prefix (default: /usr/local; use ~/.local for user-only install)
   --enable-service    Automatically enable and start systemd --user service
   --no-service        Do not enable systemd --user service
-  --no-udev           Skip installing /etc/udev/rules.d/60-asus-smart-gesture.rules
+  --no-udev           Skip installing /etc/udev/rules.d/70-asus-smart-gesture.rules
 EOF
             exit 0
             ;;
@@ -90,10 +90,15 @@ ok "Installed systemd user unit to ${USER_UNIT_DIR}/asus-smart-gesture.service"
 
 if [[ "$INSTALL_UDEV" == "yes" ]]; then
     info "Installing seat-scoped touchpad udev rule (read-only access to touchpads only)..."
-    sudo install -Dm644 "${ROOT_DIR}/packaging/udev/60-asus-smart-gesture.rules" \
-        /etc/udev/rules.d/60-asus-smart-gesture.rules
+    # Remove any legacy 60-asus-smart-gesture.rules from earlier installs
+    if [[ -f /etc/udev/rules.d/60-asus-smart-gesture.rules ]]; then
+        sudo rm -f /etc/udev/rules.d/60-asus-smart-gesture.rules
+    fi
+    sudo install -Dm644 "${ROOT_DIR}/packaging/udev/70-asus-smart-gesture.rules" \
+        /etc/udev/rules.d/70-asus-smart-gesture.rules
     sudo udevadm control --reload-rules
     sudo udevadm trigger --subsystem-match=input --action=change
+    sudo udevadm settle --timeout=3 2>/dev/null || true
     ok "Touchpad uaccess rule applied immediately (no re-login required)."
 fi
 

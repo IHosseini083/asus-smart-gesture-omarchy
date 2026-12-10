@@ -4,7 +4,7 @@
 
 Input handling is treated as a security-critical subsystem in `asus-smart-gesture`:
 
-1. **Seat-Scoped Touchpad Access Only**: The shipped udev rule (`60-asus-smart-gesture.rules`) applies `TAG+="uaccess"` **strictly** to `ENV{ID_INPUT_TOUCHPAD}=="1"`. Keyboards, mice, and other input devices are never exposed to the user or the daemon.
+1. **Seat-Scoped Touchpad Access Only**: The shipped udev rule (`70-asus-smart-gesture.rules`) applies `TAG+="uaccess"` **strictly** to `ENV{ID_INPUT_TOUCHPAD}=="1"`. Keyboards, mice, and other input devices are never exposed to the user or the daemon.
 2. **Zero Input Grabbing or Injection**: The daemon opens touchpad event nodes with `O_RDONLY | O_NONBLOCK | O_CLOEXEC`. It never calls `EVIOCGRAB` and never opens `/dev/uinput`.
 3. **Unprivileged User Execution**: The daemon runs as a hardened `systemd --user` service (`NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`, `RestrictAddressFamilies=AF_UNIX`, `LockPersonality=yes`, `RestrictNamespaces=yes`, `RestrictSUIDSGID=yes`).
 4. **Private Runtime IPC**: The daemon telemetry/control UNIX socket (`$XDG_RUNTIME_DIR/asus-smart-gesture.sock`) is created with mode `0600` (accessible solely by the owning user).

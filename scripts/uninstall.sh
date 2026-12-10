@@ -63,9 +63,9 @@ $SUDO rm -f \
     "${PREFIX}/lib/systemd/user/asus-smart-gesture.service"
 $SUDO rm -rf "${PREFIX}/share/asus-smart-gesture"
 
-if [[ -f /etc/udev/rules.d/60-asus-smart-gesture.rules ]]; then
-    info "Removing udev rule /etc/udev/rules.d/60-asus-smart-gesture.rules..."
-    sudo rm -f /etc/udev/rules.d/60-asus-smart-gesture.rules
+if [[ -f /etc/udev/rules.d/70-asus-smart-gesture.rules || -f /etc/udev/rules.d/60-asus-smart-gesture.rules ]]; then
+    info "Removing touchpad udev rule..."
+    sudo rm -f /etc/udev/rules.d/70-asus-smart-gesture.rules /etc/udev/rules.d/60-asus-smart-gesture.rules
     sudo udevadm control --reload-rules >/dev/null 2>&1 || true
     sudo udevadm trigger --subsystem-match=input --action=change >/dev/null 2>&1 || true
     ok "Removed udev rule and reloaded udev."

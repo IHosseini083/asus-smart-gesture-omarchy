@@ -211,19 +211,30 @@ int run_daemon(const DaemonOptions& options) {
     std::string last_gesture = "none";
     bool runtime_paused = cfg.general.paused;
 
+    std::string last_open_error;
+
     auto open_touchpad = [&]() -> bool {
         const auto devices = discover_touchpads();
         const auto chosen = select_touchpad(devices, cfg.general.device);
         if (!chosen.has_value()) {
-            log_warn("daemon", "No matching touchpad found; will retry automatically");
+            const std::string msg = "No matching touchpad found; will retry automatically";
+            if (last_open_error != msg) {
+                log_warn("daemon", msg);
+                last_open_error = msg;
+            }
             return false;
         }
         std::string err;
         if (!reader.open(chosen->device_path, &err)) {
-            log_error("daemon", "Unable to open touchpad " + chosen->device_path + ": " + err +
-                                    " (run 'asus-smart-gesture diagnose' for permission guidance)");
+            const std::string msg = "Unable to open touchpad " + chosen->device_path + ": " + err +
+                                    " (run 'asus-smart-gesture diagnose' for permission guidance)";
+            if (last_open_error != msg) {
+                log_error("daemon", msg);
+                last_open_error = msg;
+            }
             return false;
         }
+        last_open_error.clear();
         engine.set_axes(reader.x_axis(), reader.y_axis());
         log_info("daemon", "Monitoring touchpad (read-only, non-grabbing): " + reader.device_name() +
                                " [" + reader.device_path() + "] X=" +

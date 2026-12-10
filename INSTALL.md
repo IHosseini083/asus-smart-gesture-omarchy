@@ -25,7 +25,7 @@ Optional packages:
 Useful flags:
 - `--prefix=$HOME/.local` — install binaries into `~/.local/bin` instead of `/usr/local/bin`.
 - `--enable-service` — enable and start `asus-smart-gesture.service` non-interactively.
-- `--no-udev` — skip installing `/etc/udev/rules.d/60-asus-smart-gesture.rules`.
+- `--no-udev` — skip installing `/etc/udev/rules.d/70-asus-smart-gesture.rules`.
 
 ## Option 2: Arch Linux Package (`PKGBUILD`)
 
